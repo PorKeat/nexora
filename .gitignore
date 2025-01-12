@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+# backend build output
+backend/build/
+backend/.gradle/
+
+# local environment / secrets
+.env
+.env.*
+!.env.example
+!.env.local.example
+*.pem
+*.key
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# runtime
+*.log
+tmp/
+.nexora.json
+
+# typescript incremental build info
+*.tsbuildinfo
