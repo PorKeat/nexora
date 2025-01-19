@@ -1,0 +1,102 @@
+spring:
+  application:
+    name: nexora
+  datasource:
+    url: ${NEXORA_DB_URL:jdbc:postgresql://localhost:5436/nexora}
+    username: ${NEXORA_DB_USER:nexora}
+    password: ${NEXORA_DB_PASSWORD:nexora}
+    hikari:
+      maximum-pool-size: ${NEXORA_DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 5000
+      max-lifetime: 1800000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-request-size: 1MB
+server:
+  port: ${NEXORA_PORT:8080}
+  forward-headers-strategy: none
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    max-http-form-post-size: 1MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: nexora
+
+nexora:
+  app-url: ${NEXORA_APP_URL:http://localhost:3000}
+  cors-allowed-origins: ${NEXORA_CORS_ORIGINS:http://localhost:3000}
+  cookies:
+    secure: ${NEXORA_COOKIE_SECURE:false}
+    session-name: nexora_session
+    csrf-name: nexora_csrf
+  auth:
+    expose-reset-token: ${NEXORA_EXPOSE_RESET_TOKEN:true}
+    reset-token-ttl-minutes: 30
+    invitation-ttl-hours: 168
+    cli-token-ttl-days: 30
+  crypto:
+    master-key: ${NEXORA_MASTER_KEY:}
+    master-key-id: ${NEXORA_MASTER_KEY_ID:mk-1}
+    master-key-file: ${NEXORA_MASTER_KEY_FILE:}
+    master-keys: ${NEXORA_MASTER_KEYS:}
+    active-master-key-id: ${NEXORA_ACTIVE_MASTER_KEY_ID:}
+    master-keys-file: ${NEXORA_MASTER_KEYS_FILE:}
+    dek-cache-ttl-minutes: 10
+  limits:
+    max-variables-per-environment: 1000
+    max-value-bytes: 65536
+    max-import-bytes: 1048576
+    max-environments-per-project: 20
+    max-projects-per-org: 100
+    max-environments-listed: 200
+  webhooks:
+    allow-http: ${NEXORA_WEBHOOKS_ALLOW_HTTP:true}
+    allow-private-targets: ${NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS:true}
+    timeout-seconds: 8
+  rate-limit:
+    enabled: true
+    auth-per-5-minutes: 15
+    password-reset-per-15-minutes: 10
+    sync-mutations-per-minute: 120
+    mutations-per-minute: 240
+    reads-per-minute: 1200
+  metrics:
+    public: ${NEXORA_METRICS_PUBLIC:false}
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN
+    org.springframework.security: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] %logger{36} - %msg%n"

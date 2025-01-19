@@ -1,0 +1,24 @@
+nexora:
+  auth:
+    expose-reset-token: ${NEXORA_EXPOSE_RESET_TOKEN:false}
+  cookies:
+    secure: ${NEXORA_COOKIE_SECURE:true}
+  webhooks:
+    allow-http: ${NEXORA_WEBHOOKS_ALLOW_HTTP:false}
+    allow-private-targets: ${NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS:false}
+
+spring:
+  datasource:
+    hikari:
+      data-source-properties:
+        sslmode: ${NEXORA_DB_SSLMODE:prefer}
+        stringtype: unspecified
+        ApplicationName: nexora-backend
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
+    org.flywaydb: INFO
