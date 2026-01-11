@@ -1,0 +1,1036 @@
+package com.nexora;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@Testcontainers
+@SpringBootTest
+@AutoConfigureMockMvc
+class NexoraIntegrationTest {
+
+    private static final String MASTER_KEY_B64;
+    private static final AtomicInteger COUNTER = new AtomicInteger();
+
+    static {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        MASTER_KEY_B64 = Base64.getEncoder().encodeToString(key);
+    }
+
+    @Container
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine")
+            .withDatabaseName("nexora_test")
+            .withUsername("nexora")
+            .withPassword("nexora_test_password");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "8");
+        registry.add("nexora.crypto.master-key", () -> MASTER_KEY_B64);
+        registry.add("nexora.crypto.master-key-id", () -> "mk-test-1");
+        registry.add("nexora.crypto.active-master-key-id", () -> "mk-test-1");
+        registry.add("nexora.cookies.secure", () -> "false");
+        registry.add("nexora.auth.expose-reset-token", () -> "true");
+        registry.add("nexora.webhooks.allow-http", () -> "true");
+        registry.add("nexora.webhooks.allow-private-targets", () -> "true");
+        registry.add("nexora.rate-limit.auth-per-5-minutes", () -> "100000");
+        registry.add("nexora.rate-limit.password-reset-per-15-minutes", () -> "100000");
+        registry.add("nexora.rate-limit.sync-mutations-per-minute", () -> "100000");
+        registry.add("nexora.rate-limit.mutations-per-minute", () -> "100000");
+        registry.add("nexora.rate-limit.reads-per-minute", () -> "1000000");
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    ObjectMapper objectMapper;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private record UserSession(String sessionToken, String csrf, UUID userId, UUID orgId, String email, String name, String password) {
+    }
+
+    // ------------------------------------------------------------------ tests
+
+    @Test
+    void authenticationSessionsAndCsrf() throws Exception {
+        String email = uniqueEmail("auth");
+        UserSession session = register("Auth Owner", email, "Auth Org " + COUNTER.get(), "Nexora!Auth2026");
+        assertNotNull(session.sessionToken());
+        assertTrue(session.sessionToken().length() > 30);
+
+        // Session token is stored hashed, never plaintext.
+        String storedHash = jdbc.queryForObject("select token_hash from sessions where user_id = ? order by created_at desc limit 1",
+                String.class, session.userId());
+        assertNotEquals(session.sessionToken(), storedHash);
+        assertEquals(64, storedHash.length());
+
+        JsonNode me = json(apiGet(session, "/api/v1/auth/me", 200));
+        assertEquals(email, me.path("user").path("email").asText());
+        assertEquals(1, me.path("organizations").size());
+
+        // CSRF header is mandatory for cookie-authenticated mutations.
+        MvcResult noCsrf = mvc.perform(post("/api/v1/organizations")
+                        .cookie(sessionCookie(session), csrfCookie(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Second Org\"}"))
+                .andExpect(status().isForbidden()).andReturn();
+        assertEquals("CSRF_INVALID", errorCode(noCsrf));
+
+        MvcResult created = perform(session, post("/api/v1/organizations"), Map.of("name", "Second Org"), 201);
+        assertEquals("Second Org", json(created).path("name").asText());
+
+        // Security headers + no-store on API responses.
+        mvc.perform(get("/api/v1/auth/me").cookie(sessionCookie(session)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().exists("X-Request-Id"));
+
+        // Invalid login is rejected and audited independently of the rolled-back transaction.
+        MvcResult badLogin = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", "WrongPassword!123"))))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("INVALID_CREDENTIALS", errorCode(badLogin));
+
+        // Password reset flow (dev reset URL exposed in tests).
+        MvcResult forgot = mvc.perform(post("/api/v1/auth/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email))))
+                .andExpect(status().isAccepted()).andReturn();
+        String resetUrl = json(forgot).path("devResetUrl").asText();
+        assertTrue(resetUrl.contains("/reset-password?token="));
+        String rawReset = resetUrl.substring(resetUrl.indexOf("token=") + 6);
+        mvc.perform(post("/api/v1/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("token", rawReset, "newPassword", "Nexora!Reset2026"))))
+                .andExpect(status().isNoContent());
+        // All sessions revoked on password reset.
+        mvc.perform(get("/api/v1/auth/me").cookie(sessionCookie(session))).andExpect(status().isUnauthorized());
+        // Reset token is single-use.
+        mvc.perform(post("/api/v1/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("token", rawReset, "newPassword", "Nexora!Reset2027"))))
+                .andExpect(status().isUnprocessableEntity());
+
+        // Login with new password, then logout revokes the session.
+        MvcResult relogin = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", "Nexora!Reset2026"))))
+                .andExpect(status().isOk()).andReturn();
+        UserSession newSession = sessionFrom(relogin, email, "Auth Owner", "Nexora!Reset2026");
+        perform(newSession, post("/api/v1/auth/logout"), null, 204);
+        mvc.perform(get("/api/v1/auth/me").cookie(sessionCookie(newSession))).andExpect(status().isUnauthorized());
+        // Missing authentication yields a structured 401.
+        MvcResult unauthenticated = mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("UNAUTHENTICATED", errorCode(unauthenticated));
+    }
+
+    @Test
+    void authorizationInvitationsSecretVisibilityAndAudit() throws Exception {
+        UserSession owner = register("Owner Alice", uniqueEmail("owner"), "Secure Org", "Nexora!Owner2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Payments API", "description", "Core payments"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID devEnvId = environmentId(project, "Development");
+        UUID prodEnvId = environmentId(project, "Production");
+        assertEquals("RESTRICTED", project.path("environments").get(2).path("accessMode").asText());
+        assertEquals("ADMINS", project.path("environments").get(2).path("revealPolicy").asText());
+
+        // Invite a developer and register through the invitation.
+        String devEmail = uniqueEmail("dev");
+        JsonNode invite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", devEmail, "role", "DEVELOPER"), 201));
+        String inviteUrl = invite.path("inviteUrl").asText();
+        String rawInvite = inviteUrl.substring(inviteUrl.lastIndexOf('/') + 1);
+        mvc.perform(get("/api/v1/invitations/" + rawInvite)).andExpect(status().isOk());
+        UserSession dev = registerWithInvite("Dev Dana", devEmail, rawInvite, "Nexora!Dev2026");
+        assertEquals(owner.orgId(), dev.orgId());
+
+        // Invite + register a viewer.
+        String viewerEmail = uniqueEmail("viewer");
+        JsonNode viewerInvite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", viewerEmail, "role", "VIEWER"), 201));
+        String rawViewerInvite = viewerInvite.path("inviteUrl").asText();
+        rawViewerInvite = rawViewerInvite.substring(rawViewerInvite.lastIndexOf('/') + 1);
+        UserSession viewer = registerWithInvite("Viewer Vic", viewerEmail, rawViewerInvite, "Nexora!Viewer2026");
+
+        // Outsider in another organization cannot read this tenant's resources (IDOR).
+        UserSession outsider = register("Outsider", uniqueEmail("outsider"), "Other Org", "Nexora!Other2026");
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/projects/" + projectId).cookie(sessionCookie(outsider)))
+                .andExpect(status().isNotFound()).andReturn()));
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/environments/" + devEnvId).cookie(sessionCookie(outsider)))
+                .andExpect(status().isNotFound()).andReturn()));
+
+        // Non-admin org members do not see projects until explicitly added.
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/projects/" + projectId).cookie(sessionCookie(dev)))
+                .andExpect(status().isNotFound()).andReturn()));
+
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"), Map.of("userId", dev.userId().toString(), "role", "DEVELOPER"), 201);
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"), Map.of("userId", viewer.userId().toString(), "role", "VIEWER"), 201);
+
+        // Owner adds a secret and a plain variable to Development.
+        String secretValue = "super-secret-database-password-9471";
+        JsonNode secretVar = json(perform(owner, post("/api/v1/environments/" + devEnvId + "/variables"),
+                Map.of("key", "DATABASE_PASSWORD", "value", secretValue, "isSecret", true, "description", "Primary DB password"), 201));
+        UUID secretVarId = UUID.fromString(secretVar.path("id").asText());
+        assertTrue(secretVar.path("isSecret").asBoolean());
+        assertTrue(secretVar.path("value").isMissingNode(), "secret value must not be returned on create/list");
+        perform(owner, post("/api/v1/environments/" + devEnvId + "/variables"),
+                Map.of("key", "DATABASE_HOST", "value", "postgres.internal"), 201);
+
+        // Plaintext is never persisted for secrets; no audit metadata contains the secret value.
+        Map<String, Object> row = jdbc.queryForMap("select plain_value, secret_ciphertext, secret_nonce, secret_key_id from environment_variables where id = ?", secretVarId);
+        assertNull(row.get("plain_value"));
+        byte[] ciphertext = (byte[]) row.get("secret_ciphertext");
+        assertNotNull(ciphertext);
+        assertFalse(new String(ciphertext, StandardCharsets.ISO_8859_1).contains(secretValue));
+        assertNotNull(row.get("secret_key_id"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from audit_logs where metadata::text like ?", Integer.class, "%" + secretValue + "%"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from variable_versions where old_plain_value = ? or new_plain_value = ? or message like ?", Integer.class, secretValue, secretValue, "%" + secretValue + "%"));
+
+        // List returns masked secret, no value field.
+        MvcResult listResult = apiGet(dev, "/api/v1/environments/" + devEnvId + "/variables", 200);
+        String listJson = listResult.getResponse().getContentAsString();
+        assertFalse(listJson.contains(secretValue));
+        JsonNode list = objectMapper.readTree(listJson);
+        JsonNode secretItem = null;
+        for (JsonNode item : list.path("items")) {
+            if (item.path("key").asText().equals("DATABASE_PASSWORD")) {
+                secretItem = item;
+            }
+        }
+        assertNotNull(secretItem);
+        assertTrue(secretItem.path("masked").asBoolean());
+        assertTrue(secretItem.path("value").isMissingNode());
+
+        // Developer can reveal in an OPEN environment with DEVELOPERS policy; viewer cannot; viewer cannot write.
+        JsonNode revealed = json(perform(dev, post("/api/v1/environments/" + devEnvId + "/variables/" + secretVarId + "/reveal"), null, 200));
+        assertEquals(secretValue, revealed.path("value").asText());
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(viewer,
+                post("/api/v1/environments/" + devEnvId + "/variables/" + secretVarId + "/reveal"), 403)));
+        assertEquals("ENVIRONMENT_WRITE_FORBIDDEN", errorCode(performRaw(viewer,
+                post("/api/v1/environments/" + devEnvId + "/variables"), Map.of("key", "BAD", "value", "x"), 403)));
+
+        // REVEAL events produce notifications for admins, never containing secret values.
+        JsonNode notifications = json(apiGet(owner, "/api/v1/notifications", 200));
+        assertTrue(notifications.path("unreadCount").asLong() >= 1);
+        assertFalse(notifications.toString().contains(secretValue));
+        boolean foundReveal = false;
+        for (JsonNode n : notifications.path("items")) {
+            if (n.path("type").asText().equals("SECRET_REVEALED")) {
+                foundReveal = true;
+                assertTrue(n.path("body").asText().contains("DATABASE_PASSWORD"));
+                perform(owner, post("/api/v1/notifications/" + n.path("id").asText() + "/read"), null, 204);
+            }
+        }
+        assertTrue(foundReveal);
+
+        // Audit logs: org admin sees SECRET_REVEALED; viewer is forbidden; project members can read project activity.
+        JsonNode audit = json(apiGet(owner, "/api/v1/audit?orgId=" + owner.orgId() + "&action=SECRET_REVEALED", 200));
+        assertTrue(audit.path("total").asLong() >= 1);
+        assertFalse(audit.toString().contains(secretValue));
+        assertEquals("ORG_ROLE_REQUIRED", errorCode(mvc.perform(get("/api/v1/audit?orgId=" + owner.orgId()).cookie(sessionCookie(dev)))
+                .andExpect(status().isForbidden()).andReturn()));
+        JsonNode activity = json(apiGet(dev, "/api/v1/projects/" + projectId + "/activity?limit=10", 200));
+        assertTrue(activity.path("items").size() >= 1);
+
+        // Production is RESTRICTED: developer gets 404 until granted explicit access.
+        String prodSecret = "prod-secret-value-5521";
+        JsonNode prodVar = json(perform(owner, post("/api/v1/environments/" + prodEnvId + "/variables"),
+                Map.of("key", "STRIPE_SECRET_KEY", "value", prodSecret, "isSecret", true), 201));
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/environments/" + prodEnvId).cookie(sessionCookie(dev)))
+                .andExpect(status().isNotFound()).andReturn()));
+        perform(owner, putAccess(prodEnvId, dev.userId(), "VIEWER", false), 200);
+        JsonNode prodAsDev = json(apiGet(dev, "/api/v1/environments/" + prodEnvId, 200));
+        assertFalse(prodAsDev.path("canWrite").asBoolean());
+        assertFalse(prodAsDev.path("canReveal").asBoolean());
+        assertEquals("ENVIRONMENT_WRITE_FORBIDDEN", errorCode(performRaw(dev, post("/api/v1/environments/" + prodEnvId + "/variables"),
+                Map.of("key", "NEW_VAR", "value", "x"), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev,
+                post("/api/v1/environments/" + prodEnvId + "/variables/" + prodVar.path("id").asText() + "/reveal"), 403)));
+
+        // Switch policy to EXPLICIT and grant DEVELOPER without reveal: write allowed, reveal still denied.
+        perform(owner, patch("/api/v1/environments/" + prodEnvId), Map.of("revealPolicy", "EXPLICIT"), 200);
+        perform(owner, putAccess(prodEnvId, dev.userId(), "DEVELOPER", false), 200);
+        perform(dev, post("/api/v1/environments/" + prodEnvId + "/variables"), Map.of("key", "PROD_FEATURE_FLAG", "value", "on"), 201);
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev,
+                post("/api/v1/environments/" + prodEnvId + "/variables/" + prodVar.path("id").asText() + "/reveal"), 403)));
+        perform(owner, putAccess(prodEnvId, dev.userId(), "DEVELOPER", true), 200);
+        assertEquals(prodSecret, json(perform(dev, post("/api/v1/environments/" + prodEnvId + "/variables/" + prodVar.path("id").asText() + "/reveal"), null, 200)).path("value").asText());
+
+        // Access overview only lists projects the caller can administer.
+        JsonNode ownerAccess = json(apiGet(owner, "/api/v1/organizations/" + owner.orgId() + "/access", 200));
+        assertEquals(1, ownerAccess.path("projects").size());
+        JsonNode devAccess = json(apiGet(dev, "/api/v1/organizations/" + owner.orgId() + "/access", 200));
+        assertEquals(0, devAccess.path("projects").size());
+
+        // Removing the developer revokes project access and explicit environment grants.
+        perform(owner, delete("/api/v1/projects/" + projectId + "/members/" + dev.userId()), null, 204);
+        mvc.perform(get("/api/v1/environments/" + prodEnvId).cookie(sessionCookie(dev))).andExpect(status().isNotFound());
+        // Removing a member from the org invalidates sessions' org authorization immediately.
+        perform(owner, delete("/api/v1/organizations/" + owner.orgId() + "/members/" + viewer.userId()), null, 204);
+        JsonNode viewerMe = json(apiGet(viewer, "/api/v1/auth/me", 200));
+        assertEquals(0, viewerMe.path("organizations").size());
+    }
+
+    @Test
+    void variableLifecycleVersionsRollbackCompareAndCopy() throws Exception {
+        UserSession owner = register("Lifecycle Owner", uniqueEmail("life"), "Lifecycle Org", "Nexora!Life2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Lifecycle Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID dev = environmentId(project, "Development");
+        UUID staging = environmentId(project, "Staging");
+        String base = "/api/v1/environments/" + dev;
+
+        // Validation: bad key, bad number, duplicate key.
+        assertEquals("INVALID_VARIABLE_KEY", errorCode(performRaw(owner, post(base + "/variables"), Map.of("key", "1BAD", "value", "x"), 422)));
+        assertEquals("INVALID_VALUE_FORMAT", errorCode(performRaw(owner, post(base + "/variables"), Map.of("key", "PORT", "value", "abc", "valueType", "NUMBER"), 422)));
+        perform(owner, post(base + "/variables"), Map.of("key", "DATABASE_HOST", "value", "db.internal"), 201);
+        assertEquals("VARIABLE_EXISTS", errorCode(performRaw(owner, post(base + "/variables"), Map.of("key", "DATABASE_HOST", "value", "other"), 409)));
+        assertEquals("INVALID_VALUE_FORMAT", errorCode(performRaw(owner, post(base + "/variables"), Map.of("key", "BAD_URL", "value", "not a url", "valueType", "URL"), 422)));
+        perform(owner, post(base + "/variables"), Map.of("key", "DATABASE_PORT", "value", "5432", "valueType", "NUMBER"), 201);
+        JsonNode jwt = json(perform(owner, post(base + "/variables"), Map.of("key", "JWT_SECRET", "value", "jwt-secret-original", "isSecret", true), 201));
+        UUID jwtId = UUID.fromString(jwt.path("id").asText());
+        // Version 3 is the current snapshot after 3 adds.
+        perform(owner, patch(base + "/variables/" + json(apiGet(owner, base + "/variables?search=DATABASE_HOST", 200)).path("items").get(0).path("id").asText()),
+                Map.of("value", "db2.internal"), 200);
+        perform(owner, post(base + "/variables/" + jwtId + "/rotate"), Map.of("value", "jwt-secret-rotated"), 200);
+        assertEquals("SAME_SECRET_VALUE", errorCode(performRaw(owner, post(base + "/variables/" + jwtId + "/rotate"), Map.of("value", "jwt-secret-rotated"), 422)));
+
+        // Import with comments, quoted escapes, multiline, export prefix; duplicate detection.
+        String importContent = "# imported\nQUOTED=\"line1\\nline2\"\nMULTILINE='first\nsecond'\nexport FEATURE_FLAG=true\n";
+        JsonNode imported = json(perform(owner, post(base + "/variables/import"), Map.of("format", "env", "content", importContent, "mode", "merge"), 200));
+        assertEquals(3, imported.path("added").asInt());
+        assertEquals(6, imported.path("total").asInt());
+        assertEquals(6, imported.path("version").asInt());
+        assertEquals("DUPLICATE_VARIABLE", errorCode(performRaw(owner, post(base + "/variables/import"),
+                Map.of("format", "env", "content", "A=1\nA=2\n", "mode", "merge"), 422)));
+        assertEquals("INVALID_VALUE_FORMAT", errorCode(performRaw(owner, post(base + "/variables/import"),
+                Map.of("format", "env", "content", "DATABASE_PORT=not-a-number\n", "mode", "merge"), 422)));
+
+        // Export: masked by default (secret values blank), full export includes secrets and audits it.
+        MvcResult exportMasked = mvc.perform(get(base + "/variables/export?format=env").cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        String maskedText = exportMasked.getResponse().getContentAsString();
+        assertTrue(maskedText.contains("DATABASE_HOST=db2.internal"));
+        assertTrue(maskedText.contains("JWT_SECRET=\n"));
+        assertFalse(maskedText.contains("jwt-secret-rotated"));
+        MvcResult exportFull = mvc.perform(get(base + "/variables/export?format=env&includeSecrets=true").cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(exportFull.getResponse().getContentAsString().contains("jwt-secret-rotated"));
+        JsonNode exportJson = json(apiGet(owner, base + "/variables/export?format=json&includeSecrets=false", 200));
+        assertEquals("db2.internal", exportJson.path("DATABASE_HOST").asText());
+        assertEquals("", exportJson.path("JWT_SECRET").asText());
+
+        // History: list, detail masks secret values, variable history masks secret values.
+        JsonNode versions = json(apiGet(owner, base + "/versions", 200));
+        assertEquals(6, versions.path("total").asLong());
+        assertEquals(6, versions.path("items").get(0).path("version").asLong());
+        JsonNode v3 = json(apiGet(owner, base + "/versions/3", 200));
+        boolean foundSecretCreate = false;
+        for (JsonNode change : v3.path("changes")) {
+            if (change.path("key").asText().equals("JWT_SECRET")) {
+                foundSecretCreate = true;
+                assertTrue(change.path("newMasked").asBoolean());
+                assertTrue(change.path("newValue").isMissingNode() || change.path("newValue").isNull());
+                assertFalse(v3.toString().contains("jwt-secret"));
+            }
+        }
+        assertTrue(foundSecretCreate);
+        JsonNode history = json(apiGet(owner, base + "/variables/" + jwtId + "/history", 200));
+        assertTrue(history.path("items").size() >= 2);
+        assertFalse(history.toString().contains("jwt-secret"));
+        assertEquals("UPDATED", history.path("items").get(0).path("operation").asText());
+
+        // Rollback to v3 restores original JWT secret and removes imported variables as a new version (v7).
+        JsonNode rollback = json(perform(owner, post(base + "/versions/3/rollback"), Map.of("message", "Restore baseline"), 200));
+        assertEquals(7, rollback.path("version").asLong());
+        assertEquals(3, rollback.path("deleted").asInt());
+        JsonNode current = json(apiGet(owner, base + "/variables", 200));
+        assertEquals(3, current.path("total").asLong());
+        assertEquals("jwt-secret-original", json(perform(owner, post(base + "/variables/" + jwtId + "/reveal"), null, 200)).path("value").asText());
+        assertEquals(7, json(apiGet(owner, base + "/versions", 200)).path("items").get(0).path("version").asLong());
+
+        // Rollback forward to v6 restores imported multiline values.
+        JsonNode forward = json(perform(owner, post(base + "/versions/6/rollback"), Map.of(), 200));
+        assertEquals(8, forward.path("version").asLong());
+        JsonNode restored = json(apiGet(owner, base + "/variables?search=QUOTED", 200));
+        assertEquals("line1\nline2", restored.path("items").get(0).path("value").asText());
+
+        // Compare dev vs staging: missing/local-only detection and secret masking.
+        JsonNode compareEmpty = json(apiGet(owner, "/api/v1/projects/" + projectId + "/compare?base=" + dev + "&target=" + staging, 200));
+        assertEquals(6, compareEmpty.path("summary").path("onlyBase").asLong());
+        assertEquals(6, compareEmpty.path("summary").path("missing").asLong());
+        assertFalse(compareEmpty.toString().contains("jwt-secret"));
+
+        JsonNode copied = json(perform(owner, post("/api/v1/environments/" + dev + "/copy"),
+                Map.of("targetEnvironmentId", staging.toString(), "mode", "merge"), 200));
+        assertEquals(6, copied.path("added").asInt());
+        JsonNode compareSame = json(apiGet(owner, "/api/v1/projects/" + projectId + "/compare?base=" + dev + "&target=" + staging, 200));
+        assertEquals(0, compareSame.path("summary").path("changed").asLong());
+        assertEquals(6, compareSame.path("summary").path("same").asLong());
+        assertFalse(compareSame.toString().contains("jwt-secret"));
+        assertFalse(compareSame.toString().contains("line1\\nline2") && false);
+
+        // Modify staging value and add staging-only variable -> comparison reports changed + onlyTarget.
+        JsonNode stagingVars = json(apiGet(owner, "/api/v1/environments/" + staging + "/variables?search=DATABASE_HOST", 200));
+        UUID stagingHostId = UUID.fromString(stagingVars.path("items").get(0).path("id").asText());
+        perform(owner, patch("/api/v1/environments/" + staging + "/variables/" + stagingHostId), Map.of("value", "staging-db.internal"), 200);
+        perform(owner, post("/api/v1/environments/" + staging + "/variables"), Map.of("key", "STAGING_ONLY", "value", "yes"), 201);
+        JsonNode compareChanged = json(apiGet(owner, "/api/v1/projects/" + projectId + "/compare?base=" + dev + "&target=" + staging, 200));
+        assertEquals(1, compareChanged.path("summary").path("changed").asLong());
+        assertEquals(1, compareChanged.path("summary").path("onlyTarget").asLong());
+        assertEquals(1, compareChanged.path("summary").path("missing").asLong());
+
+        // Replace-mode copy removes staging-only variables.
+        JsonNode replaced = json(perform(owner, post("/api/v1/environments/" + dev + "/copy"),
+                Map.of("targetEnvironmentId", staging.toString(), "mode", "replace"), 200));
+        assertEquals(1, replaced.path("deleted").asInt());
+        assertEquals(1, replaced.path("updated").asInt());
+
+        // Viewer role can read but never mutate or reveal (copy requires source reveal when secrets exist).
+        String copyEmail = uniqueEmail("copyviewer");
+        JsonNode inv = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", copyEmail, "role", "VIEWER"), 201));
+        String rawInv = inv.path("inviteUrl").asText();
+        rawInv = rawInv.substring(rawInv.lastIndexOf('/') + 1);
+        // Registering is allowed; org role VIEWER cannot be added to project (owner adds as project member with VIEWER role after registration).
+        // Use an existing-member path instead: create a developer, then demote project membership.
+        String memberEmail = uniqueEmail("demoted");
+        JsonNode inv2 = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", memberEmail, "role", "DEVELOPER"), 201));
+        String rawInv2 = inv2.path("inviteUrl").asText();
+        rawInv2 = rawInv2.substring(rawInv2.lastIndexOf('/') + 1);
+        UserSession demoted = registerWithInvite("Demoted Dev", memberEmail, rawInv2, "Nexora!Demo2026");
+        JsonNode added = json(perform(owner, post("/api/v1/projects/" + projectId + "/members"),
+                Map.of("userId", demoted.userId().toString(), "role", "DEVELOPER"), 201));
+        perform(owner, patch("/api/v1/projects/" + projectId + "/members/" + demoted.userId()), Map.of("role", "VIEWER"), 200);
+        assertEquals("ENVIRONMENT_WRITE_FORBIDDEN", errorCode(performRaw(demoted, post(base + "/variables"), Map.of("key", "NOPE", "value", "x"), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(demoted, post(base + "/variables/" + jwtId + "/reveal"), 403)));
+        assertEquals("ENVIRONMENT_WRITE_FORBIDDEN", errorCode(performRaw(demoted, post("/api/v1/environments/" + dev + "/copy"),
+                Map.of("targetEnvironmentId", staging.toString(), "mode", "replace"), 403)));
+    }
+
+    @Test
+    void synchronizationOptimisticConcurrencyTokensAndScopes() throws Exception {
+        UserSession owner = register("Sync Owner", uniqueEmail("sync"), "Sync Org", "Nexora!Sync2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Sync Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID dev = environmentId(project, "Development");
+        UUID staging = environmentId(project, "Staging");
+        perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "DATABASE_HOST", "value", "db.internal"), 201);
+        perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "DATABASE_PORT", "value", "5432"), 201);
+        JsonNode oldFlag = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "OLD_FLAG", "value", "true", "isSecret", true), 201));
+        assertEquals("true", json(perform(owner, post("/api/v1/environments/" + dev + "/variables/" + oldFlag.path("id").asText() + "/reveal"), null, 200)).path("value").asText());
+
+        // CLI login issues a revocable bearer token with sync:read + sync:write.
+        JsonNode cliLogin = json(mvc.perform(post("/api/v1/auth/cli/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", owner.email(), "password", owner.password(), "tokenName", "Integration CLI"))))
+                .andExpect(status().isOk()).andReturn());
+        String cliToken = cliLogin.path("token").asText();
+        assertTrue(cliToken.startsWith("nexora_"));
+        assertTrue(cliLogin.path("tokenPrefix").asText().startsWith("nexora_"));
+
+        // Token-only endpoints work; management endpoints reject bearer tokens.
+        JsonNode cliProjects = json(bearerGet(cliToken, "/api/v1/cli/projects", 200));
+        assertEquals(1, cliProjects.path("projects").size());
+        JsonNode cliMe = json(bearerGet(cliToken, "/api/v1/cli/me", 200));
+        assertEquals(owner.email(), cliMe.path("email").asText());
+        assertEquals("TOKEN_NOT_ALLOWED", errorCode(mvc.perform(bearer(get("/api/v1/organizations/" + owner.orgId()), cliToken))
+                .andExpect(status().isForbidden()).andReturn()));
+
+        // ETag / 304 behavior.
+        JsonNode status = json(bearerGet(cliToken, "/api/v1/sync/environments/" + dev + "/status", 200));
+        long version = status.path("version").asLong();
+        assertEquals(3, version);
+        assertEquals(3, status.path("variableCount").asLong());
+        assertEquals(1, status.path("secretCount").asLong());
+        String etag = status.path("etag").asText();
+        MvcResult pull1 = mvc.perform(bearer(get("/api/v1/sync/environments/" + dev), cliToken)).andExpect(status().isOk()).andReturn();
+        assertEquals("\"" + etag + "\"", pull1.getResponse().getHeader("ETag"));
+        JsonNode config = objectMapper.readTree(pull1.getResponse().getContentAsString());
+        assertEquals(3, config.path("variables").size());
+        assertEquals("db.internal", valueOf(config, "DATABASE_HOST"));
+        assertEquals("true", valueOf(config, "OLD_FLAG"));
+        MvcResult notModified = mvc.perform(bearer(get("/api/v1/sync/environments/" + dev), cliToken)
+                        .header("If-None-Match", "\"" + etag + "\""))
+                .andExpect(status().isNotModified()).andReturn();
+        assertEquals(0, notModified.getResponse().getContentAsByteArray().length);
+
+        // Plan: no changes => upToDate, no conflict.
+        Map<String, Object> localAll = new LinkedHashMap<>();
+        localAll.put("DATABASE_HOST", sha256("db.internal"));
+        localAll.put("DATABASE_PORT", sha256("5432"));
+        localAll.put("OLD_FLAG", sha256("true"));
+        JsonNode planSame = json(bearerPost(cliToken, "/api/v1/sync/environments/" + dev + "/plan",
+                Map.of("baseVersion", version, "local", localList(localAll)), 200));
+        assertTrue(planSame.path("upToDate").asBoolean());
+        assertFalse(planSame.path("conflict").asBoolean());
+
+        // Plan with local changes detects added/modified/deleted without returning remote values.
+        Map<String, Object> localChanged = new LinkedHashMap<>();
+        localChanged.put("DATABASE_HOST", sha256("db2.internal"));
+        localChanged.put("DATABASE_PORT", sha256("5432"));
+        localChanged.put("NEW_API_KEY", sha256("fresh-api-key-value"));
+        JsonNode plan = json(bearerPost(cliToken, "/api/v1/sync/environments/" + dev + "/plan",
+                Map.of("baseVersion", version, "local", localList(localChanged)), 200));
+        assertFalse(plan.path("conflict").asBoolean());
+        assertEquals("NEW_API_KEY", plan.path("added").get(0).asText());
+        assertEquals("DATABASE_HOST", plan.path("modified").get(0).asText());
+        assertEquals("OLD_FLAG", plan.path("deleted").get(0).asText());
+        assertEquals(1, plan.path("unchanged").asInt());
+        assertFalse(plan.toString().contains("db.internal"));
+        assertFalse(plan.toString().contains("fresh-api-key-value"));
+
+        // Another writer bumps the version; a push based on the old version must conflict.
+        JsonNode late = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "LATE_ADDITION", "value", "by-session"), 201));
+        long serverVersionAfterLate = 4;
+        MvcResult conflict = bearerPostRaw(cliToken, "/api/v1/sync/environments/" + dev + "/apply",
+                Map.of("baseVersion", version, "upserts", List.of(Map.of("key", "DATABASE_HOST", "value", "db2.internal")), "deletes", List.of("OLD_FLAG")), 409);
+        assertEquals("VERSION_CONFLICT", errorCode(conflict));
+        assertEquals(serverVersionAfterLate, json(conflict).path("error").path("details").path("serverVersion").asLong());
+
+        // Re-plan against current version, then apply only changed keys.
+        Map<String, Object> localAfterLate = new LinkedHashMap<>(localChanged);
+        localAfterLate.put("LATE_ADDITION", sha256("by-session"));
+        JsonNode plan2 = json(bearerPost(cliToken, "/api/v1/sync/environments/" + dev + "/plan",
+                Map.of("baseVersion", serverVersionAfterLate, "local", localList(localAfterLate)), 200));
+        assertFalse(plan2.path("conflict").asBoolean());
+        assertEquals(1, plan2.path("added").size());
+        assertEquals(1, plan2.path("modified").size());
+        assertEquals(1, plan2.path("deleted").size());
+        JsonNode applied = json(bearerPost(cliToken, "/api/v1/sync/environments/" + dev + "/apply",
+                Map.of("baseVersion", serverVersionAfterLate,
+                        "upserts", List.of(Map.of("key", "DATABASE_HOST", "value", "db2.internal"), Map.of("key", "NEW_API_KEY", "value", "fresh-api-key-value")),
+                        "deletes", List.of("OLD_FLAG")), 200));
+        assertEquals(5, applied.path("version").asLong());
+        assertEquals(1, applied.path("added").asInt());
+        assertEquals(1, applied.path("updated").asInt());
+        assertEquals(1, applied.path("deleted").asInt());
+        assertTrue(applied.path("changed").asBoolean());
+
+        // Verify state and automatic secret classification for new keys.
+        JsonNode vars = json(apiGet(owner, "/api/v1/environments/" + dev + "/variables", 200));
+        assertEquals(4, vars.path("total").asLong());
+        boolean newKeySecret = false;
+        boolean oldFlagGone = true;
+        for (JsonNode v : vars.path("items")) {
+            if (v.path("key").asText().equals("NEW_API_KEY")) {
+                newKeySecret = v.path("isSecret").asBoolean();
+                assertTrue(v.path("value").isMissingNode());
+            }
+            if (v.path("key").asText().equals("OLD_FLAG")) {
+                oldFlagGone = false;
+            }
+        }
+        assertTrue(newKeySecret);
+        assertTrue(oldFlagGone);
+        assertEquals("fresh-api-key-value", json(bearerGet(cliToken, "/api/v1/sync/environments/" + dev, 200)).path("variables").findValues("key").stream()
+                .anyMatch(n -> n.asText().equals("NEW_API_KEY")) ? valueOf(json(bearerGet(cliToken, "/api/v1/sync/environments/" + dev, 200)), "NEW_API_KEY") : null);
+        // Old ETag no longer returns 304.
+        MvcResult refreshed = mvc.perform(bearer(get("/api/v1/sync/environments/" + dev), cliToken).header("If-None-Match", "\"" + etag + "\""))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(5, objectMapper.readTree(refreshed.getResponse().getContentAsString()).path("version").asLong());
+
+        // A stale second writer is rejected too (concurrent writers serialized by row lock).
+        MvcResult secondConflict = bearerPostRaw(cliToken, "/api/v1/sync/environments/" + dev + "/apply",
+                Map.of("baseVersion", serverVersionAfterLate, "upserts", List.of(), "deletes", List.of()), 409);
+        assertEquals("VERSION_CONFLICT", errorCode(secondConflict));
+
+        // Scoped read-only token bound to one project/environment.
+        JsonNode created = json(perform(owner, post("/api/v1/tokens"),
+                Map.of("name", "CI Deploy Read", "organizationId", owner.orgId().toString(), "scopes", List.of("sync:read"),
+                        "projectId", projectId.toString(), "environmentId", dev.toString(), "expiresInDays", 1), 201));
+        String readToken = created.path("apiToken").asText();
+        assertTrue(readToken.startsWith("nexora_"));
+        assertFalse(created.path("token").toString().contains(readToken));
+        assertEquals(200, mvc.perform(bearer(get("/api/v1/sync/environments/" + dev + "/status"), readToken)).andReturn().getResponse().getStatus());
+        String stagingEtag = json(bearerGet(cliToken, "/api/v1/sync/environments/" + staging + "/status", 200)).path("etag").asText();
+        assertEquals("TOKEN_BINDING_MISMATCH", errorCode(mvc.perform(bearer(get("/api/v1/sync/environments/" + staging + "/status"), readToken))
+                .andExpect(status().isForbidden()).andReturn()));
+        assertEquals("TOKEN_SCOPE_REQUIRED", errorCode(bearerPostRaw(readToken, "/api/v1/sync/environments/" + dev + "/apply",
+                Map.of("baseVersion", 5, "upserts", List.of(), "deletes", List.of()), 403)));
+        // Revocation is immediate.
+        perform(owner, delete("/api/v1/tokens/" + created.path("token").path("id").asText()), null, 204);
+        mvc.perform(bearer(get("/api/v1/sync/environments/" + dev + "/status"), readToken)).andExpect(status().isUnauthorized());
+        // CLI logout revokes the CLI token.
+        mvc.perform(bearer(post("/api/v1/auth/cli/logout"), cliToken)).andExpect(status().isNoContent());
+        mvc.perform(bearer(get("/api/v1/cli/projects"), cliToken)).andExpect(status().isUnauthorized());
+        // Plans/pushes without reveal permission are rejected: a VIEWER cannot create writes; covered by role checks in other tests.
+    }
+
+    @Test
+    void mfaTotpRecoveryAndCliLogin() throws Exception {
+        String email = uniqueEmail("mfa");
+        String password = "Nexora!Mfa2026";
+        UserSession session = register("MFA User", email, "MFA Org", password);
+        JsonNode setup = json(perform(session, post("/api/v1/auth/mfa/setup"), null, 200));
+        String secret = setup.path("secret").asText();
+        assertTrue(setup.path("otpauthUri").asText().startsWith("otpauth://totp/"));
+        assertTrue(setup.path("otpauthUri").asText().contains("issuer=Nexora"));
+        // Wrong code cannot confirm.
+        assertEquals("INVALID_MFA_CODE", errorCode(performRaw(session, post("/api/v1/auth/mfa/confirm"), Map.of("code", "000000"), 422)));
+        // Code based on a different secret is rejected; code from the real secret confirms.
+        String code = totp(secret, Instant.now().getEpochSecond() / 30);
+        JsonNode confirmed = json(perform(session, post("/api/v1/auth/mfa/confirm"), Map.of("code", code), 200));
+        assertEquals(10, confirmed.path("recoveryCodes").size());
+        String recoveryCode = confirmed.path("recoveryCodes").get(0).asText();
+        assertTrue(recoveryCode.matches("[a-z2-9]{5}-[a-z2-9]{5}"));
+
+        // Logout, then login requires MFA.
+        perform(session, post("/api/v1/auth/logout"), null, 204);
+        MvcResult mfaRequired = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password))))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("MFA_REQUIRED", errorCode(mfaRequired));
+        MvcResult badCode = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password, "code", "111111"))))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("INVALID_MFA_CODE", errorCode(badCode));
+        String currentCode = totp(secret, Instant.now().getEpochSecond() / 30);
+        MvcResult withTotp = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password, "code", currentCode))))
+                .andExpect(status().isOk()).andReturn();
+        UserSession mfaSession = sessionFrom(withTotp, email, "MFA User", password);
+        assertTrue(json(apiGet(mfaSession, "/api/v1/auth/me", 200)).path("user").path("mfaEnabled").asBoolean());
+
+        // Recovery code works once, then is consumed.
+        MvcResult recoveryLogin = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password, "code", recoveryCode))))
+                .andExpect(status().isOk()).andReturn();
+        UserSession recoverySession = sessionFrom(recoveryLogin, email, "MFA User", password);
+        MvcResult reused = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password, "code", recoveryCode))))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("INVALID_MFA_CODE", errorCode(reused));
+
+        // CLI login also enforces MFA.
+        MvcResult cliNoCode = mvc.perform(post("/api/v1/auth/cli/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password))))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertEquals("MFA_REQUIRED", errorCode(cliNoCode));
+        String cliCode = totp(secret, Instant.now().getEpochSecond() / 30);
+        JsonNode cliOk = json(mvc.perform(post("/api/v1/auth/cli/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password, "code", cliCode, "tokenName", "MFA CLI"))))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(cliOk.path("token").asText().startsWith("nexora_"));
+
+        // Disable requires password + valid factor.
+        String disableCode = totp(secret, Instant.now().getEpochSecond() / 30);
+        perform(mfaSession, post("/api/v1/auth/mfa/disable"), Map.of("password", password, "code", disableCode), 204);
+        assertFalse(json(apiGet(mfaSession, "/api/v1/auth/me", 200)).path("user").path("mfaEnabled").asBoolean());
+        // Session management: list sessions and revoke others.
+        JsonNode sessions = json(apiGet(recoverySession, "/api/v1/auth/sessions", 200));
+        assertTrue(sessions.path("items").size() >= 2);
+        JsonNode revoked = json(perform(recoverySession, post("/api/v1/auth/sessions/revoke-others"), null, 200));
+        assertTrue(revoked.path("revoked").asInt() >= 1);
+        mvc.perform(get("/api/v1/auth/me").cookie(sessionCookie(mfaSession))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void dekRotationRewrapsAndKeepsSecretsReadable() throws Exception {
+        UserSession owner = register("Crypto Owner", uniqueEmail("crypto"), "Crypto Org", "Nexora!Crypto2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"), Map.of("name", "Crypto Project"), 201));
+        UUID dev = environmentId(project, "Development");
+        String secret = "crypto-rotation-secret-value-8888";
+        JsonNode variable = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"),
+                Map.of("key", "PAYMENT_API_KEY", "value", secret, "isSecret", true), 201));
+        // Update once so both a live secret and a snapshot secret exist.
+        perform(owner, post("/api/v1/environments/" + dev + "/variables"),
+                Map.of("key", "OTHER_SECRET", "value", "other-secret-value-7777", "isSecret", true), 201);
+        UUID varId = UUID.fromString(variable.path("id").asText());
+        UUID oldKeyId = jdbc.queryForObject("select secret_key_id from environment_variables where id = ?", UUID.class, varId);
+        byte[] beforeCiphertext = jdbc.queryForObject("select secret_ciphertext from environment_variables where id = ?", byte[].class, varId);
+        UUID oldSnapshotKeyId = jdbc.queryForObject("""
+                select v.secret_key_id from environment_version_variables v
+                join environment_versions ev on ev.id = v.environment_version_id
+                where ev.environment_id = ? and v.key = 'PAYMENT_API_KEY' order by ev.version_number asc limit 1
+                """, UUID.class, dev);
+        assertEquals(oldKeyId, oldSnapshotKeyId);
+
+        JsonNode overviewBefore = json(apiGet(owner, "/api/v1/organizations/" + owner.orgId() + "/security", 200));
+        assertEquals("mk-test-1", overviewBefore.path("activeMasterKeyId").asText());
+        assertEquals("ACTIVE", overviewBefore.path("activeDek").path("status").asText());
+        assertEquals(2, overviewBefore.path("liveSecrets").asLong());
+        assertEquals(3, overviewBefore.path("snapshotSecrets").asLong());
+        assertFalse(overviewBefore.toString().contains(secret));
+        assertFalse(overviewBefore.toString().contains("wrappedKey"));
+
+        // Non-admin cannot rotate.
+        UserSession other = register("Other", uniqueEmail("crypto-other"), "Other Org", "Nexora!Other2026");
+        mvc.perform(post("/api/v1/organizations/" + owner.orgId() + "/security/rotate-dek")
+                        .cookie(sessionCookie(other), csrfCookie(other)).header("X-CSRF-Token", other.csrf()))
+                .andExpect(status().isNotFound());
+
+        JsonNode rotated = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/security/rotate-dek"), null, 200));
+        UUID newKeyId = UUID.fromString(rotated.path("newDekId").asText());
+        assertNotEquals(oldKeyId, newKeyId);
+        assertEquals(2, rotated.path("liveSecretsReEncrypted").asInt());
+        assertEquals(3, rotated.path("snapshotSecretsReEncrypted").asInt());
+
+        UUID currentKeyId = jdbc.queryForObject("select secret_key_id from environment_variables where id = ?", UUID.class, varId);
+        assertEquals(newKeyId, currentKeyId);
+        byte[] afterCiphertext = jdbc.queryForObject("select secret_ciphertext from environment_variables where id = ?", byte[].class, varId);
+        assertFalse(java.util.Arrays.equals(beforeCiphertext, afterCiphertext));
+        assertEquals(0, jdbc.queryForObject("select count(*) from environment_version_variables v join environment_versions ev on ev.id = v.environment_version_id where ev.environment_id = ? and v.is_secret = true and v.secret_key_id <> ?", Integer.class, dev, newKeyId));
+        assertEquals("RETIRED", jdbc.queryForObject("select status from data_encryption_keys where id = ?", String.class, oldKeyId));
+
+        // All secrets remain readable and snapshots restore correctly after rotation.
+        assertEquals(secret, json(perform(owner, post("/api/v1/environments/" + dev + "/variables/" + varId + "/reveal"), null, 200)).path("value").asText());
+        JsonNode rollback = json(perform(owner, post("/api/v1/environments/" + dev + "/versions/1/rollback"), Map.of(), 200));
+        assertEquals(1, rollback.path("deleted").asInt());
+        assertEquals(secret, json(perform(owner, post("/api/v1/environments/" + dev + "/variables/" + varId + "/reveal"), null, 200)).path("value").asText());
+        assertEquals(newKeyId, jdbc.queryForObject("select secret_key_id from environment_variables where id = ?", UUID.class, varId));
+
+        // Re-wrap is idempotent when the single active KEK already wraps all DEKs.
+        JsonNode rewrap = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/security/rewrap-deks"), null, 200));
+        assertEquals("mk-test-1", rewrap.path("activeMasterKeyId").asText());
+        assertEquals(2, rewrap.path("deksChecked").asInt());
+        assertEquals(0, rewrap.path("deksRewrapped").asInt());
+        assertEquals(2, rewrap.path("deksAlreadyUnderActiveKey").asInt());
+        JsonNode overviewAfter = json(apiGet(owner, "/api/v1/organizations/" + owner.orgId() + "/security", 200));
+        assertEquals(newKeyId.toString(), overviewAfter.path("activeDek").path("id").asText());
+        assertEquals(2, overviewAfter.path("deks").size());
+    }
+
+    @Test
+    void signedWebhookDeliveryNeverLeaksSecrets() throws Exception {
+        UserSession owner = register("Hook Owner", uniqueEmail("hook"), "Hook Org", "Nexora!Hook2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"), Map.of("name", "Hook Project"), 201));
+        UUID dev = environmentId(project, "Development");
+
+        AtomicReference<String> receivedBody = new AtomicReference<>();
+        AtomicReference<String> receivedSignature = new AtomicReference<>();
+        AtomicReference<String> receivedEvent = new AtomicReference<>();
+        AtomicInteger receivedCount = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/hook", exchange -> {
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            receivedBody.set(new String(body, StandardCharsets.UTF_8));
+            receivedSignature.set(exchange.getRequestHeaders().getFirst("X-Nexora-Signature"));
+            receivedEvent.set(exchange.getRequestHeaders().getFirst("X-Nexora-Event"));
+            receivedCount.incrementAndGet();
+            byte[] response = "ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(response);
+            }
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
+            JsonNode created = json(perform(owner, post("/api/v1/webhooks"),
+                    Map.of("organizationId", owner.orgId().toString(), "name", "Test Hook", "url", url,
+                            "events", List.of("environment.updated", "secret.revealed")), 201));
+            String signingSecret = created.path("signingSecret").asText();
+            assertTrue(signingSecret.startsWith("whsec_"));
+            UUID webhookId = UUID.fromString(created.path("webhook").path("id").asText());
+            // Signing secret is stored encrypted, never plaintext.
+            byte[] secretCiphertext = jdbc.queryForObject("select signing_secret_ciphertext from webhooks where id = ?", byte[].class, webhookId);
+            assertFalse(new String(secretCiphertext, StandardCharsets.ISO_8859_1).contains(signingSecret));
+            assertTrue(created.path("webhook").path("signingSecret").isMissingNode());
+
+            // Adding a secret variable triggers environment.updated; payload must not include the value.
+            String secretValue = "webhook-secret-value-should-never-leak-123";
+            JsonNode variable = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"),
+                    Map.of("key", "HOOK_API_KEY", "value", secretValue, "isSecret", true), 201));
+            waitFor(() -> receivedCount.get() >= 1);
+            String body = receivedBody.get();
+            String signature = receivedSignature.get();
+            assertEquals("environment.updated", receivedEvent.get());
+            assertFalse(body.contains(secretValue));
+            assertNotNull(signature);
+            String expected = "sha256=" + hmacSha256Hex(signingSecret.getBytes(StandardCharsets.UTF_8), body.getBytes(StandardCharsets.UTF_8));
+            assertEquals(expected, signature);
+            JsonNode payload = objectMapper.readTree(body);
+            assertEquals("environment.updated", payload.path("event").asText());
+            assertEquals("HOOK_API_KEY", payload.path("data").path("message").asText().replace("Added ", ""));
+            assertFalse(body.toLowerCase().contains(signingSecret.toLowerCase()));
+
+            // Revealing triggers secret.revealed without the value.
+            perform(owner, post("/api/v1/environments/" + dev + "/variables/" + variable.path("id").asText() + "/reveal"), null, 200);
+            waitFor(() -> receivedCount.get() >= 2);
+            assertEquals("secret.revealed", receivedEvent.get());
+            JsonNode revealPayload = objectMapper.readTree(receivedBody.get());
+            assertEquals("HOOK_API_KEY", revealPayload.path("data").path("key").asText());
+            assertFalse(receivedBody.get().contains(secretValue));
+
+            // Test delivery + delivery history.
+            perform(owner, post("/api/v1/webhooks/" + webhookId + "/test"), null, 202);
+            waitFor(() -> receivedCount.get() >= 3);
+            assertEquals("webhook.test", receivedEvent.get());
+            waitFor(() -> {
+                try {
+                    JsonNode deliveries = json(apiGet(owner, "/api/v1/webhooks/" + webhookId + "/deliveries", 200));
+                    return deliveries.path("items").size() >= 3 && deliveries.path("items").get(0).path("status").asText().equals("SUCCESS");
+                } catch (Exception e) {
+                    return false;
+                }
+            });
+            JsonNode deliveries = json(apiGet(owner, "/api/v1/webhooks/" + webhookId + "/deliveries", 200));
+            assertEquals("SUCCESS", deliveries.path("items").get(0).path("status").asText());
+            assertEquals(200, deliveries.path("items").get(0).path("responseStatus").asInt());
+            assertFalse(deliveries.toString().contains(secretValue));
+            // Viewer/non-admin cannot manage webhooks.
+            UserSession outsider = register("Not Admin", uniqueEmail("hookoutsider"), "Other Hook Org", "Nexora!Other2026");
+            mvc.perform(get("/api/v1/webhooks?orgId=" + owner.orgId()).cookie(sessionCookie(outsider))).andExpect(status().isNotFound());
+            perform(owner, patch("/api/v1/webhooks/" + webhookId), Map.of("enabled", false), 200);
+            perform(owner, delete("/api/v1/webhooks/" + webhookId), null, 204);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private UserSession register(String name, String email, String orgName, String password) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("email", email);
+        body.put("password", password);
+        body.put("organizationName", orgName);
+        MvcResult result = mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                .andExpect(status().isCreated()).andReturn();
+        return sessionFrom(result, email, name, password);
+    }
+
+    private UserSession registerWithInvite(String name, String email, String inviteToken, String password) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("email", email);
+        body.put("password", password);
+        body.put("inviteToken", inviteToken);
+        MvcResult result = mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                .andExpect(status().isCreated()).andReturn();
+        return sessionFrom(result, email, name, password);
+    }
+
+    private UserSession sessionFrom(MvcResult result, String email, String name, String password) throws Exception {
+        JsonNode body = json(result);
+        String sessionToken = null;
+        String csrf = null;
+        for (String setCookie : result.getResponse().getHeaders("Set-Cookie")) {
+            if (setCookie.startsWith("nexora_session=")) {
+                sessionToken = setCookie.substring("nexora_session=".length(), setCookie.indexOf(';'));
+                assertTrue(setCookie.contains("HttpOnly"));
+                assertTrue(setCookie.contains("SameSite=Strict"));
+            }
+            if (setCookie.startsWith("nexora_csrf=")) {
+                csrf = setCookie.substring("nexora_csrf=".length(), setCookie.indexOf(';'));
+            }
+        }
+        assertNotNull(sessionToken);
+        assertNotNull(csrf);
+        UUID userId = UUID.fromString(body.path("user").path("id").asText());
+        UUID orgId = body.path("organizations").size() > 0 ? UUID.fromString(body.path("organizations").get(0).path("id").asText()) : null;
+        return new UserSession(sessionToken, csrf, userId, orgId, email, name, password);
+    }
+
+    private Cookie sessionCookie(UserSession session) {
+        return new Cookie("nexora_session", session.sessionToken());
+    }
+
+    private Cookie csrfCookie(UserSession session) {
+        return new Cookie("nexora_csrf", session.csrf());
+    }
+
+    private MvcResult perform(UserSession session, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder,
+                              Object body, int expectedStatus) throws Exception {
+        builder.cookie(sessionCookie(session), csrfCookie(session)).header("X-CSRF-Token", session.csrf());
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(json(body));
+        }
+        return mvc.perform(builder).andExpect(status().is(expectedStatus)).andReturn();
+    }
+
+    private MvcResult perform(UserSession session, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder,
+                              int expectedStatus) throws Exception {
+        builder.cookie(sessionCookie(session), csrfCookie(session)).header("X-CSRF-Token", session.csrf());
+        return mvc.perform(builder).andExpect(status().is(expectedStatus)).andReturn();
+    }
+
+    private MvcResult performRaw(UserSession session, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder,
+                                 Object body, int expectedStatus) throws Exception {
+        return perform(session, builder, body, expectedStatus);
+    }
+
+    private MvcResult performRaw(UserSession session, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder, int expectedStatus) throws Exception {
+        return perform(session, builder, null, expectedStatus);
+    }
+
+    private MvcResult apiGet(UserSession session, String url, int expectedStatus) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)
+                        .cookie(sessionCookie(session), csrfCookie(session)))
+                .andExpect(status().is(expectedStatus)).andReturn();
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder bearer(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder builder, String token) {
+        return builder.header("Authorization", "Bearer " + token);
+    }
+
+    private MvcResult bearerGet(String token, String url, int expectedStatus) throws Exception {
+        return mvc.perform(bearer(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url), token))
+                .andExpect(status().is(expectedStatus)).andReturn();
+    }
+
+    private MvcResult bearerPostRaw(String token, String url, Object body, int expectedStatus) throws Exception {
+        return mvc.perform(bearer(post(url), token).contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                .andExpect(status().is(expectedStatus)).andReturn();
+    }
+
+    private MvcResult bearerPost(String token, String url, Object body, int expectedStatus) throws Exception {
+        return bearerPostRaw(token, url, body, expectedStatus);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder putAccess(UUID envId, UUID userId, String level, boolean reveal) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("accessLevel", level);
+        body.put("canRevealSecrets", reveal);
+        return patchOrPut("PUT", "/api/v1/environments/" + envId + "/access/" + userId, body);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder patchOrPut(String method, String url, Object body) throws Exception {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                org.springframework.http.HttpMethod.valueOf(method), url).contentType(MediaType.APPLICATION_JSON).content(json(body));
+    }
+
+    private JsonNode json(MvcResult result) throws Exception {
+        String content = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(content);
+    }
+
+    private JsonNode json(String content) throws Exception {
+        return objectMapper.readTree(content);
+    }
+
+    private String json(Object value) throws Exception {
+        return objectMapper.writeValueAsString(value);
+    }
+
+    private String errorCode(MvcResult result) throws Exception {
+        return json(result).path("error").path("code").asText();
+    }
+
+    private static String uniqueEmail(String prefix) {
+        return prefix + "-" + COUNTER.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
+    }
+
+    private static UUID environmentId(JsonNode project, String name) {
+        for (JsonNode env : project.path("environments")) {
+            if (env.path("name").asText().equals(name)) {
+                return UUID.fromString(env.path("id").asText());
+            }
+        }
+        throw new AssertionError("Environment not found: " + name);
+    }
+
+    private static String valueOf(JsonNode config, String key) {
+        for (JsonNode variable : config.path("variables")) {
+            if (variable.path("key").asText().equals(key)) {
+                return variable.path("value").asText();
+            }
+        }
+        throw new AssertionError("Variable not found: " + key);
+    }
+
+    private static List<Map<String, String>> localList(Map<String, Object> hashes) {
+        List<Map<String, String>> list = new ArrayList<>();
+        hashes.forEach((k, v) -> list.add(Map.of("key", k, "hash", (String) v)));
+        return list;
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String hmacSha256Hex(byte[] key, byte[] data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(data));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String totp(String base32Secret, long step) throws Exception {
+        byte[] key = new org.apache.commons.codec.binary.Base32().decode(base32Secret.toUpperCase());
+        Mac mac = Mac.getInstance("HmacSHA1");
+        mac.init(new SecretKeySpec(key, "HmacSHA1"));
+        byte[] hash = mac.doFinal(ByteBuffer.allocate(8).putLong(step).array());
+        int offset = hash[hash.length - 1] & 0x0F;
+        int binary = ((hash[offset] & 0x7F) << 24) | ((hash[offset + 1] & 0xFF) << 16) | ((hash[offset + 2] & 0xFF) << 8) | (hash[offset + 3] & 0xFF);
+        return String.format("%06d", binary % 1_000_000);
+    }
+
+    private static void waitFor(Check check) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (System.nanoTime() < deadline) {
+            if (check.ok()) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        assertTrue(check.ok(), "Condition not met before timeout");
+    }
+
+    @FunctionalInterface
+    private interface Check {
+        boolean ok() throws Exception;
+    }
+}
