@@ -1,0 +1,142 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 20% 98%;
+    --foreground: 240 10% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 9%;
+    --primary: 19 88% 42%;
+    --primary-foreground: 0 0% 100%;
+    --primary-muted: 24 95% 95%;
+    --secondary: 240 5% 95%;
+    --secondary-foreground: 240 6% 15%;
+    --muted: 240 5% 95%;
+    --muted-foreground: 240 4% 43%;
+    --accent: 240 5% 94%;
+    --accent-foreground: 240 6% 12%;
+    --destructive: 0 72% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 58% 32%;
+    --success-foreground: 0 0% 100%;
+    --warning: 30 92% 40%;
+    --warning-foreground: 0 0% 100%;
+    --border: 240 6% 89%;
+    --input: 240 6% 84%;
+    --ring: 22 92% 48%;
+    --sidebar: 40 18% 96%;
+    --sidebar-border: 240 6% 89%;
+  }
+
+  .dark {
+    --background: 240 7% 6%;
+    --foreground: 40 12% 94%;
+    --card: 240 6% 8%;
+    --card-foreground: 40 12% 94%;
+    --popover: 240 6% 9%;
+    --popover-foreground: 40 12% 94%;
+    --primary: 24 95% 53%;
+    --primary-foreground: 24 25% 8%;
+    --primary-muted: 24 60% 12%;
+    --secondary: 240 5% 13%;
+    --secondary-foreground: 40 10% 92%;
+    --muted: 240 5% 12%;
+    --muted-foreground: 240 5% 62%;
+    --accent: 240 5% 14%;
+    --accent-foreground: 40 10% 95%;
+    --destructive: 0 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 48%;
+    --success-foreground: 150 30% 6%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 30 30% 8%;
+    --border: 240 5% 16%;
+    --input: 240 5% 19%;
+    --ring: 24 95% 53%;
+    --sidebar: 240 7% 5%;
+    --sidebar-border: 240 5% 13%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1, "ss01" 1;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.28);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.45);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+}
+
+@layer utilities {
+  .grid-bg {
+    background-image:
+      linear-gradient(to right, hsl(var(--border) / 0.55) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.55) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .dot-bg {
+    background-image: radial-gradient(hsl(var(--border)) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 35%, transparent 100%);
+  }
+  .mask-fade-edges {
+    mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Subtle noise for the dark landing/auth panels without external assets */
+.noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
