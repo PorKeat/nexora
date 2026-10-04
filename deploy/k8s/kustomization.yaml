@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nexora
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - backend.yaml
+  - frontend.yaml
+# Create the nexora-secrets Secret out-of-band before applying:
+#   kubectl apply -k deploy/k8s
+# Never commit a populated secrets.example.yaml. See docs/deployment.md.
+images:
+  - name: nexora/backend
+    newTag: 1.0.0
+  - name: nexora/frontend
+    newTag: 1.0.0

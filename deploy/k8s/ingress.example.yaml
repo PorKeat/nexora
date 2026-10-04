@@ -1,0 +1,29 @@
+# Example ingress. Only the frontend is exposed publicly; the backend stays on
+# the ClusterIP service and the dashboard proxies /api/v1 over the internal network.
+# Replace host, TLS secret, and ingressClassName for your cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nexora
+  namespace: nexora
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "2m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/hsts: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - nexora.example.com
+      secretName: nexora-tls
+  rules:
+    - host: nexora.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nexora-frontend
+                port:
+                  name: http

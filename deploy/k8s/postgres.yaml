@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexora-postgres
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-postgres
+    app.kubernetes.io/part-of: nexora
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: nexora-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nexora-postgres
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-postgres
+    app.kubernetes.io/part-of: nexora
+spec:
+  serviceName: nexora-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nexora-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nexora-postgres
+        app.kubernetes.io/part-of: nexora
+    spec:
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: nexora
+            - name: POSTGRES_USER
+              value: nexora
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U nexora -d nexora"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U nexora -d nexora"]
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 999
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
+        # storageClassName: your-block-storage-class
