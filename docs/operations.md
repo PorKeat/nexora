@@ -1,0 +1,308 @@
+# Operations, Backup, Recovery & Key Rotation
+
+This runbook covers running Nexora safely: backups, disaster recovery, master-key and data-key rotation, secret rotation, incident response, observability, and routine maintenance.
+
+> **Golden rule:** PostgreSQL backups and master-key material must be stored separately, encrypted, access-controlled with different credentials, and restore-tested. A database backup alone is useless without the KEK; a KEK alone contains no data. Together they decrypt everything.
+
+## 1. Failure and compromise model (recap)
+
+| Loss / compromise | Impact | Recovery |
+|---|---|---|
+| Backend pod/container | API temporarily unavailable; in-memory DEK cache and rate-limit buckets lost (safe; keys reload cached/wrapped from DB) | Restart/reschedule. Stateless; all durable state is in PostgreSQL. |
+| PostgreSQL primary | API unavailable | Restore/replica failover. No secret plaintext was in the database; KEK unaffected. |
+| Database backup leaked | Attacker gets metadata, non-secret config, wrapped DEKs, ciphertext, password/token hashes | Rotate DB credentials; if KEK also suspected, treat secrets as compromised (rotate KEK + DEKs + downstream credentials). |
+| KEK leaked **and** DB leaked | All secret values recoverable | Rotate KEK, rotate every org DEK (re-encrypts data), rotate every credential stored in Nexora, revoke sessions/tokens. |
+| KEK lost | All secrets unreadable; app cannot provision/unwrap DEKs or decrypt MFA secrets | Restore KEK from separate backup. Without it, data is unrecoverable. |
+| Backend host/runtime compromised | Full secret compromise | Isolate host; rotate KEK + DEKs; rotate all stored credentials; revoke sessions/tokens/API tokens; review audit logs. |
+| CLI/developer device compromised | Token and pulled `.env`/cached secrets exposed | Revoke that user's CLI/service tokens, revoke sessions, rotate affected environment secrets, restrict environment access. |
+
+Nexora is **not zero-knowledge**: the backend decrypts values transiently in memory for authorized operations. See [security.md](security.md) for the full trust model.
+
+---
+
+## 2. Health, logs, and metrics
+
+| Signal | Where | Notes |
+|---|---|---|
+| Liveness | `GET /actuator/health/liveness` | Process is alive; container/Kubernetes liveness probe. |
+| Readiness | `GET /actuator/health/readiness` | Includes PostgreSQL connectivity; remove from load balancing when DOWN. |
+| Full health | `GET /actuator/health` | Details hidden (`show-details: never`). |
+| Metrics | `GET /actuator/prometheus` | Micrometer + Prometheus registry included. **Disabled unless `NEXORA_METRICS_PUBLIC=true`**; expose only on an internal scrape network. Standard metrics include `http_server_requests_seconds_*`, `hikaricp_connections_*`, `jvm_memory_used_bytes*`, `jvm_gc_pause_seconds_*`, `process_cpu_usage`, `system_cpu_usage`, `tomcat_threads_*`. |
+| Application logs | stdout/stderr | Single-line dev logs with request id; `prod` profile enables ECS JSON structured logs (`logging.structured.format.console=ecs`). Never log passwords, tokens, secret values, or key material. Request id is in MDC and returned as `X-Request-Id`. |
+| Audit log | `audit_logs` table / `/app/audit` | Authoritative record of reveals, exports, sync pulls/pushes, config changes, access changes, key rotations, auth events. Contains no secret values. |
+| Delivery records | `webhook_deliveries` / `/app/integrations` | Signed webhook attempts, including failures. |
+
+Useful PromQL starting points (adapt to your environment):
+
+```promql
+# Request p95 latency per route
+histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{application="nexora"}[5m])))
+
+# 5xx rate
+sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count[5m]))
+
+# DB pool saturation
+hikaricp_connections_active{pool="HikariPool-1"} / hikaricp_connections_max{pool="HikariPool-1"}
+
+# JVM heap pressure
+sum(jvm_memory_used_bytes{area="heap"}) / sum(jvm_memory_max_bytes{area="heap"})
+```
+
+Suggested alerts: readiness DOWN for 1 min; 5xx ratio > 2% for 5 min; p95 latency > 500 ms for 10 min; Hikari pending connections > 0 or active/max > 0.85 for 5 min; heap > 85% after GC for 10 min; `webhook_deliveries` FAILED spike; repeated `LOGIN_FAILED`, `TOKEN_SCOPE_REQUIRED`, `SECRET_REVEAL_FORBIDDEN`, or `RATE_LIMITED` audit/log patterns.
+
+Rate limits are per backend replica (in-memory). With N replicas the effective ceiling is roughly N × configured limit; for strict global limits enforce at the ingress or scale accordingly.
+
+---
+
+## 3. Backup procedure
+
+### 3.1 PostgreSQL
+
+PostgreSQL holds everything except the KEK. Take encrypted, access-controlled backups with point-in-time recovery where possible.
+
+```bash
+# Logical custom-format dump (run from a trusted host with pg_dump 17)
+export PGPASSWORD='<db password>'
+pg_dump -h db.internal -p 5432 -U nexora -d nexora -Fc \
+  -f "nexora-$(date -u +%Y%m%dT%H%M%SZ).dump"
+
+# Encrypt before leaving the host (example with age; any approved KMS-backed tool is fine)
+age -r age1... -o nexora-$(date -u +%Y%m%dT%H%M%SZ).dump.age nexora-*.dump
+```
+
+- Schedule: every 6 hours minimum plus before upgrades/key operations; retention based on policy (e.g., 35 days daily, 12 months monthly).
+- Enable WAL archiving / managed PITR for low RPO. Test restores at least quarterly.
+- Dumps contain wrapped DEKs, ciphertext, hashes, non-secret config, audit logs — never plaintext secret values and never the KEK.
+- Store backups in a separate trust domain/account from KEK backups. Restrict restore permissions.
+- Never enable `log_statement = all` for the Nexora database in production (SQL parameters could include ciphertext requests during secret writes; keep DB statement logging off).
+
+### 3.2 Master key (KEK)
+
+- Store in a secrets manager or HSM-backed secret store with versioning, MFA-delete protection, access logging, and least-privilege access limited to the Nexora service identity and a break-glass operator group.
+- Keep at least two offline/escrowed encrypted copies in separate physical/administrative locations.
+- Back up **every key id present in the keyring**, including retired ids still referenced by `data_encryption_keys.kek_key_id`, `users.mfa_kek_id`, and `users.mfa_pending_kek_id`.
+- The KEK backup must never share credentials/location with PostgreSQL backups.
+
+Verify which key ids a restore will require:
+
+```sql
+SELECT DISTINCT kek_key_id FROM data_encryption_keys
+UNION SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL
+UNION SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL
+ORDER BY 1;
+```
+
+### 3.3 What not to back up together
+
+Do **not** store `.env`, shell history, Compose files containing real KEKs, or CLI config/token files in the same backup set as PostgreSQL dumps. CLI config files and pulled `.env` files are developer/CI data and should be protected by device/CI security controls.
+
+---
+
+## 4. Restore and disaster recovery
+
+### 4.1 Full restore (same keyring)
+
+1. Provision a clean PostgreSQL 17 instance (matching major version).
+2. Restore the newest dump:
+   ```bash
+   pg_restore --clean --if-exists --no-owner -h new-db.internal -U nexora -d nexora nexora-YYYYMMDDTHHMMSSZ.dump
+   ```
+   For PITR, restore the base backup and replay WAL to the target time.
+3. Confirm the restore includes the schema history (`flyway_schema_history`) and data.
+4. Start Nexora with the keyring that contains every key id listed in the verification query above (`NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEYS_FILE`, active id). Keep old ids; do not set the active id to an id missing from the keyring.
+5. Startup runs Flyway validation and Hibernate schema validation. Check readiness.
+6. Smoke test:
+   - Sign in (existing password works; sessions continue if not expired).
+   - Reveal one known secret via an authorized admin account (`POST .../reveal`) and verify the value inside the UI.
+   - Run `nexora status` from a developer machine; a full pull should succeed.
+   - Check `/actuator/health/readiness`.
+7. If the old **CLI tokens** were issued before a long outage, check expiry; otherwise they still work (tokens are in the DB).
+8. Rotate the DB password and revoke any credentials that might have been exposed during the incident.
+
+### 4.2 Restore drill
+
+Quarterly: restore into an isolated environment, start a backend with the test copy of the keyring, verify a reveal, verify login/audit, measure restore time, then destroy the restored data and test credentials.
+
+### 4.3 Recovery targets (recommended)
+
+| Metric | Target example | Achieved by |
+|---|---|---|
+| RPO | ≤ 15 min | WAL archiving / managed PITR; 6-hour dumps alone give RPO up to 6 h |
+| RTO | ≤ 2 h | Documented restore + pre-provisioned PostgreSQL target + keyring availability |
+
+---
+
+## 5. Encryption key rotation
+
+### 5.1 Data encryption key (DEK) rotation — per organization
+
+When: at least annually, after suspected compromise, or whenever policy requires. Requires an organization `OWNER`/`ADMIN` session in the dashboard or API.
+
+**Via dashboard:** Organization → **Security** → **Rotate DEK** → confirm.  
+**Via API:**
+
+```bash
+# session cookie + X-CSRF-Token required
+curl -X POST "$NEXORA_URL/api/v1/organizations/$ORG_ID/security/rotate-dek" \
+  -H "Cookie: nexora_session=...; nexora_csrf=..." -H "X-CSRF-Token: ..."
+```
+
+What happens (one transaction, organization row locked):
+
+1. A new random 256-bit DEK is generated and wrapped with the active KEK using AES-256-GCM. It is inserted as `ACTIVE`; the old DEK becomes `RETIRED` (kept for decrypting any un-migrated ciphertext).
+2. Every live secret (`environment_variables`), every secret snapshot (`environment_version_variables`), and every webhook signing secret (`webhooks`) in the organization is decrypted in memory, re-encrypted with a fresh nonce under the new DEK, and updated.
+3. The action is audited (`DEK_ROTATED`) with counts only.
+4. On any failure the transaction rolls back: old DEK stays active and no ciphertext changes. The DEK cache for the org is cleared after completion.
+
+The response reports `liveSecretsReEncrypted`, `snapshotSecretsReEncrypted`, `webhookSecretsReEncrypted`. Verify:
+
+```sql
+-- Exactly one ACTIVE DEK per org
+SELECT organization_id, count(*) FILTER (WHERE status='ACTIVE') AS active,
+       count(*) FILTER (WHERE status='RETIRED') AS retired
+FROM data_encryption_keys GROUP BY organization_id;
+
+-- Zero secrets/snapshots/webhooks still referencing a retired DEK
+SELECT count(*) AS stale_live FROM environment_variables v
+JOIN environments e ON e.id = v.environment_id
+JOIN projects p ON p.id = e.project_id
+JOIN data_encryption_keys k ON k.id = v.secret_key_id
+WHERE v.is_secret AND k.status <> 'ACTIVE';
+
+SELECT count(*) AS stale_snapshots
+FROM environment_version_variables v
+JOIN environment_versions ev ON ev.id = v.environment_version_id
+JOIN environments e ON e.id = ev.environment_id
+JOIN projects p ON p.id = e.project_id
+JOIN data_encryption_keys k ON k.id = v.secret_key_id
+WHERE v.is_secret AND k.status <> 'ACTIVE';
+
+SELECT count(*) AS stale_webhooks FROM webhooks w
+JOIN data_encryption_keys k ON k.id = w.signing_secret_key_id
+WHERE k.status <> 'ACTIVE';
+```
+
+All three stale counts must be 0 after rotation. Retired DEK rows are retained while old key history exists; they can be retained indefinitely as wrapped metadata or deleted only after verifying zero references (`secret_key_id`, `signing_secret_key_id`).
+
+**Important:** DEK rotation re-encrypts values but **does not erase historical secret values**. Old snapshots still hold previous secret values (newly re-encrypted under the active DEK) so authorized rollback can restore them. If a credential was exposed and compromise containment requires it to be unrecoverable, rotate the credential with the upstream provider, do not roll back to versions containing it, and for maximum assurance delete/recreate the environment/project containing its history. Webhook signing secrets are rotated only by DEK rotation (ciphertext changes, same signing secret) — delete and recreate a webhook to get a new signing secret.
+
+### 5.2 KEK (master key) rotation — operator runbook
+
+Goal: move every wrapped DEK to a new KEK without touching data ciphertext.
+
+**Preparation**
+
+1. Generate a new 256-bit key: `openssl rand -base64 32`, assign a new id (e.g. `mk-2`).
+2. Back up the current keyring out-of-band (secret manager version / sealed copy).
+3. Choose a low-traffic window. No downtime is required, but new DEK creation and DEK rotation should not run during the re-wrap window.
+
+**Step 1 — add the new key and make it active (keep old ids)**
+
+Environment example:
+
+```bash
+# keep ALL old keys plus the new key
+NEXORA_MASTER_KEYS="mk-1:<old-base64>,mk-2:<new-base64>"
+NEXORA_ACTIVE_MASTER_KEY_ID="mk-2"
+```
+
+File-mounted example (recommended): update the secret file to the same comma-separated list, set `NEXORA_ACTIVE_MASTER_KEY_ID=mk-2`, and remove `NEXORA_MASTER_KEYS` so the file is used. Rolling-restart backend replicas one at a time. Startup fails fast if the active id is missing or any key is malformed. Confirm logs show `activeMasterKeyId=mk-2 availableKeyIds=[mk-1, mk-2]` (ids only, never key bytes).
+
+**Step 2 — re-wrap each organization's DEKs**
+
+Organization admins call **Security → Re-wrap DEKs** or:
+
+```bash
+curl -X POST "$NEXORA_URL/api/v1/organizations/$ORG_ID/security/rewrap-deks" \
+  -H "Cookie: nexora_session=...; nexora_csrf=..." -H "X-CSRF-Token: ..."
+```
+
+- Each DEK wrapped by an older KEK is unwrapped in memory and re-wrapped under `mk-2` with a fresh wrap nonce; DEKs already on `mk-2` are skipped.
+- MFA secrets encrypted directly under an older KEK are also re-encrypted under the active KEK (counted in `mfaSecretsRewrapped`).
+- Data ciphertext is untouched. Response: `{activeMasterKeyId, deksChecked, deksRewrapped, deksAlreadyUnderActiveKey, mfaSecretsRewrapped}`. Audited `KEK_REWRAPPED`.
+- Repeat for every organization. (New DEKs created after Step 1 already use `mk-2`.)
+
+**Step 3 — verify**
+
+```sql
+SELECT kek_key_id, count(*) FROM data_encryption_keys GROUP BY kek_key_id;
+SELECT kek_key_id, count(*) FROM data_encryption_keys WHERE status='ACTIVE' GROUP BY kek_key_id;
+SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL AND mfa_kek_id <> 'mk-2';
+SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL AND mfa_pending_kek_id <> 'mk-2';
+```
+
+Every row must show the new key id, and the two MFA queries must return zero rows before removing `mk-1` from the keyring. Spot-check a secret reveal and a snapshot rollback in a non-critical environment.
+
+**Step 4 — retire the old key**
+
+1. Update the keyring to only `mk-2` (keep `NEXORA_ACTIVE_MASTER_KEY_ID=mk-2`) and rolling-restart.
+2. Confirm readiness, reveal, and rollback still work.
+3. Archive the old key in escrow per retention policy; if any backup still references wrapped DEKs under `mk-1`, keep `mk-1` available with that backup's recovery docs (restores of old DB backups require the old keyrerun re-wrap after restore).
+
+**MFA secrets during KEK rotation:** TOTP secrets (`users.mfa_secret_*` and pending setup fields) are encrypted directly with the KEK, not an organization DEK. `POST …/security/rewrap-deks` also re-encrypts any user MFA secret still wrapped by an older keyring id under the active KEK in the same transaction and reports `mfaSecretsRewrapped`. Before removing an old key id from the keyring, verify `SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL UNION SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL;` only returns the active id. If you change the keyring without calling rewrap, keep old key ids until all organizations have been re-wrapped.
+
+**If the KEK is compromised:** immediately add a new KEK, restart, re-wrap DEKs, then rotate every organization's DEK (Section 5.1), rotate all upstream credentials stored in Nexora, revoke all sessions and API tokens (for every user or by forcing password resets/database updates), and audit access logs.
+
+---
+
+## 6. Secret and credential rotation runbooks
+
+### Rotate a variable secret
+
+1. Environment page → row menu → **Rotate secret** (or `POST /environments/{envId}/variables/{varId}/rotate`). Generate a random value or paste the new credential from the upstream provider; set the next reminder if used.
+2. A new version is created (`secretRotated: true`), audit `SECRET_ROTATED` recorded, notifications sent to project members (no values), webhooks `environment.updated` emitted.
+3. Rotate the credential at the upstream provider and update any systems of record for the same credential; coordinate order to avoid downtime.
+4. Developers pull the new version; CI jobs pick it up on the next run.
+
+### Revoke a leaked API token
+
+Dashboard → API Tokens → **Revoke**, or `DELETE /api/v1/tokens/{id}`. Effective on the next request. Check audit for recent `SYNC_PULL`/`SYNC_PUSH` by the token (actor email + `SYNC_*` events) and rotate any secrets that environment contained if the token had read access. Leaked CLI-login tokens are listed as "CLI session" and can be revoked the same way; `nexora logout` on the device also revokes it.
+
+### Remove a team member
+
+Organization → Team → remove. This deletes project memberships and explicit environment grants, revokes organization-bound service tokens, and immediately invalidates access (including their remaining tokens) because permissions are re-evaluated on every request. Also remove or rotate any shared credentials they could reveal.
+
+### Session incidents
+
+Personal Settings → Active sessions → revoke individual sessions or "Revoke others". Changing the password revokes all other sessions; password reset revokes all sessions. Disabling/changing access is immediate on the next request.
+
+### Webhook signing secret
+
+Signing secrets are shown once at creation. To replace one: delete the webhook and create a new one, updating the receiver. A DEK rotation re-encrypts the stored secret but does not change its value.
+
+---
+
+## 7. Incident response checklist
+
+1. **Contain**: isolate affected hosts; revoke sessions/tokens; disable/remove compromised users; pause webhooks if exfiltration is suspected.
+2. **Preserve evidence**: export audit logs (`/app/audit` or SQL), application logs by request id, access logs, database/KEK access logs.
+3. **Assess scope**:
+   - DB dump only → ciphertext + metadata; secrets not exposed unless KEK is also compromised.
+   - KEK or backend runtime compromised → treat all secrets as exposed.
+4. **Eradicate**: patch host; replace KEK (Section 5.2); rotate DEKs (5.1); rotate upstream credentials; rotate DB password.
+5. **Recover**: restore from known-good backup if integrity is in doubt; start with new keys; verify with smoke tests.
+6. **Notify**: follow organizational/legal breach notification obligations; use audit evidence to identify accessed secrets and affected customers.
+7. **Post-incident**: document timeline, rotate credentials created during recovery, update runbooks, and add detection.
+
+### Database-only compromise verification (to determine whether KEK was also exposed)
+
+- Check secret-manager/secret-file access logs for reads by anyone other than the Nexora service identity.
+- Review backend host access logs and process integrity.
+- If only the database was exposed, rotate the DB password and consider rotating DEKs anyway as defense in depth; upstream secrets are not directly readable from the dump.
+
+---
+
+## 8. Routine maintenance
+
+- **Expired sessions / reset tokens**: expired rows are ignored by the app but remain in the DB. Periodically prune with a reviewed maintenance job:
+  ```sql
+  DELETE FROM password_reset_tokens WHERE expires_at < now() - interval '30 days';
+  DELETE FROM sessions WHERE expires_at < now() - interval '90 days';
+  ```
+  Do not prune `audit_logs` unless required by retention policy; export to immutable storage first if you must.
+- **Webhook deliveries**: retained for inspection. `PENDING` deliveries can remain if a pod dies between commit and async execution (at-least-once outbox row exists, worker is in-process). Inspect `/webhooks/{id}/deliveries`; failed deliveries notify admins. Prune old `webhook_deliveries` rows by retention policy if needed.
+- **PostgreSQL**: autovacuum on (default), monitor bloat on `audit_logs`, `variable_versions`, `environment_version_variables`; archive/retention as above. Version snapshots grow with every change; typical team use is small (see performance measurements).
+- **Database statistics**: after bulk imports/rotations run `ANALYZE` if autovacuum lags.
+- **Capacity planning**: default limits (1,000 vars/env, 1 MiB imports, 20 env/project, 100 projects/org) bound request work. Snapshot storage is roughly (variables × versions) rows; estimate growth before large rollouts.
+- **Rolling upgrades**: see deployment.md. Keep at least one previous image available; back up first.
+- **Capability checklist**: health probes green; backups succeed; KEK backup exists and is separate; TLS certificate expiry monitored; audit pipeline forwarding configured if required; team owners ≥2 and MFA enforced by policy.
