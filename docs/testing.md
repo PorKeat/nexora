@@ -1,0 +1,84 @@
+# Testing & Verification
+
+## 1. Automated suites
+
+| Layer | Command | Scope | Result (last local run) |
+|---|---|---|---|
+| Backend unit | `cd backend && ./gradlew test` | Dotenv parser/formatter rules, validation, master keyring loading/rotation id semantics, rate-limit filter | 10 tests, pass |
+| Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation | 7 end-to-end flows, pass (~14 s) |
+| Frontend static | `cd frontend && npm run lint && npm run typecheck && npm run build` | ESLint (next/core-web-vitals + TS), TypeScript 5.9 strict (`noUncheckedIndexedAccess`, no `any` in app code), production Next.js build of every route | pass, all routes built (8 public pages prerendered; `/` and all `/app/**` routes dynamic) |
+| CLI | `cd cli && go vet ./... && go test ./... -count=1` | 109 tests across `api`, `config`, `env`, `diff`, `sync`, `cli` packages using in-memory HTTP fakes and `httptest` servers | pass |
+| CLI cross-build | `cd cli && make cross` | Static `CGO_ENABLED=0` builds for linux/darwin/windows × amd64/arm64 | pass |
+| CI workflow | `.github/workflows/ci.yml` | Runs all of the above + Compose config validation + `kubectl kustomize deploy/k8s` | defined |
+
+Total backend tests: **17** (10 unit + 7 integration). No test relies on a live external service other than Docker for Testcontainers. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
+
+### Backend integration flows (`NexoraIntegrationTest`)
+
+1. **`authenticationSessionsAndCsrf`** — registration, session cookie attributes, hashed session storage, CSRF rejection without header, security headers, invalid login + audit persistence, password reset single-use + session revocation, new login, logout revocation, unauthenticated error envelope.
+2. **`authorizationInvitationsSecretVisibilityAndAudit`** — invitations (public preview, invite registration), cross-org IDOR → 404, non-member project invisibility, project membership roles, secret plaintext never persisted (byte-level DB check), no secret values in audit/variable_versions/list responses, masked list response, developer reveal allowed, viewer reveal/write denied, admin secret-reveal notifications, audit permissions vs project activity, restricted Production env invisible until explicit grant, env policy change + explicit reveal grants, access overview scoping, membership removal invalidating project/env access.
+3. **`variableLifecycleVersionsRollbackCompareAndCopy`** — key/value validation, duplicate key 409, numeric/boolean/JSON/URL validation, update + rotate, same-value rotation rejection, `.env` import with comments/escapes/multiline/export, duplicate key import 422, type-mismatch import 422, masked vs full export, version list/detail masking, variable history masking, rollback restoring old secret values as a new version, roll-forward, compare missing detection & secret masking, copy merge/replace, viewer restrictions.
+4. **`synchronizationOptimisticConcurrencyTokensAndScopes`** — CLI login token, token-only endpoint restrictions, ETag pull + 304 empty body, hash-only plan, version conflict 409 with details after concurrent writer, minimal apply (upserts + deletes only), automatic secret classification for new keys, old ETag invalidation, second stale writer rejected, project/environment token binding (403 mismatch, 403 scope), immediate revoke, CLI logout revocation.
+5. **`mfaTotpRecoveryAndCliLogin`** — TOTP setup secret/QR URI, invalid confirm rejected, real TOTP confirm, recovery codes generated once, login MFA_REQUIRED/INVALID_MFA_CODE paths, TOTP login, recovery-code single use, CLI login MFA enforcement, disable MFA with password + factor, session listing & revoke-others.
+6. **`dekRotationRewrapsAndKeepsSecretsReadable`** — security overview counts and no key material, non-admin blocked, DEK rotation re-encrypts live secrets + snapshots, ciphertext changed, old DEK retired, all references moved to new DEK, reveal still works after rotation, rollback restores snapshot after rotation and re-encrypts with the new DEK, idempotent KEK re-wrap counts, key history two DEKs.
+7. **`signedWebhookDeliveryNeverLeaksSecrets`** — signing secret returned once + stored encrypted, `environment.updated` delivery with HMAC-SHA256 signature match, payload excludes values, `secret.revealed` delivery without value, `webhook.test`, delivery history SUCCESS/response 200, cross-org webhook management blocked, disable + delete.
+
+### CLI test coverage (109 tests)
+
+- `.env` parser: quotes (single/double), escape sequences, unicode, multiline, comments/inline comments, `export`, empty values, CRLF/BOM, duplicates, malformed line numbers without leaking content, size limits.
+- Formatter round-trip, hashing conventions, example-file generation, atomic write and permissions (`0600` for `.env`, project config modes).
+- Local baseline/dirty detection, ETag/304 behavior, pull refuses to overwrite dirty files, force pull, missing remote/new environment materialization after switching.
+- Push planning (hash-only) and apply (only changed values), conflict handling (409), delete confirmation (TTY and non-TTY `--yes`), dry-run, init with existing `.env` left untouched, `.gitignore` protection, env switching, account/org/project selection, run target resolution and exit-code propagation.
+- API client: error envelope parsing, TLS verification stays enabled, request shapes omit `isSecret`/metadata for existing keys, auth headers, timeouts.
+- In-process CLI command tests for login/MFA, logout, whoami, projects, init, status, diff, pull, push, env, run.
+
+## 2. Manual / browser end-to-end verification (Playwright + Chrome)
+
+During development, a Playwright script drove the real dashboard at `1440×960` (plus the in-app Chromium browser at ~1000 px) against the live backend + PostgreSQL stack. Verified flows (all passed after correcting test-script locators/config):
+
+- Register a brand-new organization through the UI; empty-dashboard onboarding; create a project with default environments.
+- Environment variables: add variable, `.env` import with automatic secret classification, edit non-secret value, rotate secret, reveal (auto-hide timer), view variable history, export file (secret blank verified by reading downloaded file), delete with alert-dialog confirmation; version count/current version updates after each change.
+- Environment access dialog: open, save EXPLICIT → DEVELOPERS policy round trip, explicit member rows render effective role/reveal state.
+- Compare page: selectors, summary cards, copy base → target flow, compare result refreshed; missing-variable banner clears after copy.
+- History page: populated version list, selecting versions, deleted/added changes; rollback API path verified by integration tests.
+- API tokens: create scoped token bound to project/environment, token displayed once, revoke confirmation; list status updates.
+- Integrations: provider tabs render copyable snippets; create webhook, one-time signing secret banner, delete confirmation.
+- Team: invite link creation banner, cancel pending invitation; **fresh browser context** opens invite link → “You've been invited” → “Create an account to join” → registration with invite → joins existing organization; developer with no projects sees the no-projects state (not admin data).
+- Security: Rotate DEK confirmation → success banner; updated key counts; KMS overview renders; rewrap endpoint verified by integration test.
+- Personal settings: profile, password form validation, MFA setup dialog with QR code, active sessions list.
+- Light/dark theme toggle persisted; mobile-width layout (in-app browser) checked on dashboard, projects, project overview, environment variables, landing, login.
+- No console errors in authenticated flows; unauthenticated public pages log one expected `401` from the `/auth/me` session probe.
+
+**Production containers:** the full Docker Compose stack (`postgres:17-alpine`, backend image on the `prod` profile with ECS JSON logs, dashboard standalone image served on port 3100) was built and started, all three health checks reached `healthy`, and a Playwright run against the production containers verified: landing hydration/theme toggle, login, direct `/app` reload, creating a project and environment variable, and revealing the secret after re-reading it from PostgreSQL. This run also caught and fixed a real production-only issue: using `/app` as the frontend Docker `WORKDIR` triggered a Next.js/webpack module-ID collision between `app/layout.tsx` and `app/app/layout.tsx` (SSR rendered the dashboard shell for every route). The runtime workdir is now `/web`; additionally, auth/theme hooks fall back safely during SSR and all `/app` routes are dynamic (`force-dynamic`) so authenticated shells are never statically prerendered.
+
+Screenshots captured from these runs are in `docs/screenshots/`. Browser automation scripts were verification tooling and are not part of the CI test suite; see §4 for gaps.
+
+## 3. Security test map
+
+| Requirement | Where verified |
+|---|---|
+| Passwords not logged/plaintext | BCrypt hashes only; auth tests; log review |
+| Session tokens hashed, cookies hardened | Integration flow 1; `Set-Cookie` assertions (`HttpOnly`, `SameSite=Strict`) |
+| CSRF enforced on cookie mutations | Flow 1 (missing header → 403 `CSRF_INVALID`); all helper mutations send header |
+| API tokens cannot access management APIs | Flow 4 (`TOKEN_NOT_ALLOWED`) |
+| Token scopes + bindings + immediate revocation | Flow 4 |
+| RBAC & IDOR | Flow 2 (cross-org 404, non-member 404, viewer restrictions, restricted environment hidden) |
+| Secret values never in DB plaintext | Flow 2 byte-level check of `plain_value`/ciphertext; no plaintext in audit or variable_versions SQL checks |
+| Secret values never in API list/history/compare/plan | Flows 2, 3, 4, 6, 7 string assertions |
+| Reveal permission + audit + notification + webhook | Flows 2, 7 |
+| Webhook signatures and no-values payload | Flow 7 HMAC recomputation and payload assertions |
+| Dek re-encryption correctness | Flow 6 (live + snapshots + rollback + retired status + zero stale references) |
+| KEK never returned/logged | Crypto tests + DTO inspection; logs checked manually (only ids) |
+| Rate limiting | `RateLimitFilterTest` (auth window, Retry-After, 429 envelope, per-IP isolation) |
+| Input validation | Flows 3/4 (key regex, formats, duplicates, limits); Bean Validation |
+| Sync conflict prevention | Flow 4 (stale base → 409, both writers serialized via row lock) |
+| Pull doesn't leak values on 304 or without permission | Flow 4, ETag tests; CLI tests |
+
+## 4. Known test gaps / next steps
+
+- No committed automated browser E2E suite in CI (manual Playwright runs only). Add Playwright tests under `frontend/e2e/` with a seeded test account when the frontend grows.
+- No committed load test beyond `scripts/benchmark.mjs` (single-host synthetic). Run k6/vegeta against staging for sustained concurrency and soak tests.
+- KEK rotation with a *different* active key is verified by unit tests of keyring loading and by the idempotent rewrap integration test (which also exercises the MFA-secret sweep code path when no legacy key is present); a full two-key rewrap cycle with live data, including MFA secrets still wrapped by an old key, is a documented runbook (`operations.md` §5.2) and should be exercised in a staging drill before production use.
+- Frontend has no unit/component test runner configured; logic is thin and verified through typecheck/lint/build + browser flows.
+- Email delivery/SMTP adapter is not implemented; `forgot-password` is verified through the dev-only link exposure and integration test.
+- Dependency vulnerability scanning and container image scanning are recommended CI additions (Dependabot/Renovate + Trivy/Grype) and were not run in this environment.

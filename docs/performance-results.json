@@ -1,0 +1,108 @@
+{
+  "dataset": {
+    "variables": 200,
+    "secrets": 30,
+    "initialVersion": 1
+  },
+  "variablesList200": {
+    "samples": 30,
+    "minMs": 4.9,
+    "meanMs": 6.7,
+    "p50Ms": 6.4,
+    "p95Ms": 10.5,
+    "p99Ms": 10.7,
+    "maxMs": 10.7
+  },
+  "syncStatus": {
+    "samples": 30,
+    "minMs": 4.4,
+    "meanMs": 5.2,
+    "p50Ms": 5.2,
+    "p95Ms": 6,
+    "p99Ms": 6.3,
+    "maxMs": 6.3
+  },
+  "syncPull200Variables": {
+    "samples": 20,
+    "minMs": 7,
+    "meanMs": 8.5,
+    "p50Ms": 7.5,
+    "p95Ms": 10.6,
+    "p99Ms": 17.2,
+    "maxMs": 17.2
+  },
+  "syncPullNotModified304": {
+    "samples": 30,
+    "minMs": 3.2,
+    "meanMs": 3.8,
+    "p50Ms": 3.8,
+    "p95Ms": 4.3,
+    "p99Ms": 4.4,
+    "maxMs": 4.4
+  },
+  "dashboard": {
+    "samples": 20,
+    "minMs": 5.7,
+    "meanMs": 7,
+    "p50Ms": 6.7,
+    "p95Ms": 10.1,
+    "p99Ms": 10.1,
+    "maxMs": 10.1
+  },
+  "projectDetail": {
+    "samples": 20,
+    "minMs": 3.7,
+    "meanMs": 4.3,
+    "p50Ms": 4,
+    "p95Ms": 5.4,
+    "p99Ms": 5.5,
+    "maxMs": 5.5
+  },
+  "auditLogsPage30": {
+    "samples": 15,
+    "minMs": 2.8,
+    "meanMs": 3.2,
+    "p50Ms": 3,
+    "p95Ms": 3.9,
+    "p99Ms": 3.9,
+    "maxMs": 3.9
+  },
+  "syncPlan200Keys20Changes": {
+    "samples": 20,
+    "minMs": 5.7,
+    "meanMs": 6.3,
+    "p50Ms": 6.1,
+    "p95Ms": 6.8,
+    "p99Ms": 8.6,
+    "maxMs": 8.6
+  },
+  "syncApply20Changes": {
+    "samples": 6,
+    "minMs": 52.9,
+    "meanMs": 57,
+    "p50Ms": 54.9,
+    "p95Ms": 65.5,
+    "p99Ms": 65.5,
+    "maxMs": 65.5
+  },
+  "syncPullConcurrent8x10": {
+    "samples": 80,
+    "minMs": 7.9,
+    "meanMs": 12.2,
+    "p50Ms": 10.9,
+    "p95Ms": 17,
+    "p99Ms": 18.7,
+    "maxMs": 18.7,
+    "concurrency": 8,
+    "totalRequests": 80,
+    "wallMs": 125,
+    "requestsPerSecond": 639.8
+  },
+  "finalVersion": 7,
+  "meta": {
+    "generatedAt": "2026-12-16T13:35:46.172Z",
+    "baseUrlHost": "localhost:8080",
+    "node": "v22.23.4",
+    "notes": "Single backend replica and one PostgreSQL 17 container on the same machine. Measurements include HTTP, JSON serialization, JWT-free opaque token lookup, and database work. Secret values are never printed."
+  }
+}
