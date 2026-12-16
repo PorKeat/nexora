@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Input, Textarea } from "@/components/ui/input";
 import { apiFetch, errorMessage } from "@/lib/api";
-import { bytesLabel } from "@/lib/utils";
+import { bytesLabel, cn } from "@/lib/utils";
 import type { ConfigFormat, ImportResult } from "@/types/api";
 
 const MAX_BYTES = 1024 * 1024;
@@ -41,6 +41,7 @@ export function ImportVariablesDialog({
   const [message, setMessage] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [fileName, setFileName] = React.useState<string | null>(null);
+  const [dragActive, setDragActive] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const size = new Blob([content]).size;
   const tooLarge = size > MAX_BYTES;
@@ -53,6 +54,7 @@ export function ImportVariablesDialog({
       setSecretMode("auto");
       setMessage("");
       setFileName(null);
+      setDragActive(false);
     }
   }, [open]);
 
@@ -68,6 +70,13 @@ export function ImportVariablesDialog({
     if (lower.endsWith(".json")) setFormat("json");
     else if (lower.endsWith(".yaml") || lower.endsWith(".yml")) setFormat("yaml");
     else setFormat("env");
+  }
+
+  function handleDrop(event: React.DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) void readFile(file);
   }
 
   async function submit(event: React.FormEvent) {
@@ -162,9 +171,12 @@ export function ImportVariablesDialog({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="import-content">File content</Label>
+              <div className="flex items-baseline gap-2">
+                <Label htmlFor="import-content">File content</Label>
+                <span className="hidden text-[11px] text-muted-foreground sm:inline">Paste, drop a file, or choose one</span>
+              </div>
               <div className="flex items-center gap-2">
-                {fileName ? <span className="max-w-[180px] truncate text-[11px] text-muted-foreground">{fileName}</span> : null}
+                {fileName ? <span className="max-w-[180px] truncate text-[11px] text-primary">{fileName}</span> : null}
                 <input
                   ref={fileRef}
                   type="file"
@@ -177,18 +189,32 @@ export function ImportVariablesDialog({
                 </Button>
               </div>
             </div>
-            <Textarea
-              id="import-content"
-              rows={10}
-              spellCheck={false}
-              className="font-mono text-[12.5px] leading-relaxed"
-              placeholder={format === "env" ? '# Paste .env content\nKEY=value' : format === "json" ? '{\n  "KEY": "value"\n}' : "KEY: value"}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-            />
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <div
+              className="relative"
+              onDragEnter={(e) => { e.preventDefault(); setDragActive(true); }}
+              onDragOver={(e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragActive(false); }}
+              onDrop={handleDrop}
+            >
+              <Textarea
+                id="import-content"
+                rows={10}
+                spellCheck={false}
+                className={cn("font-mono text-[12.5px] leading-relaxed transition-colors", dragActive && "border-primary ring-2 ring-primary/25")}
+                placeholder={format === "env" ? '# Paste .env content or drop a .env file here\nKEY=value' : format === "json" ? '{\n  "KEY": "value"\n}' : "KEY: value"}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+              />
+              {dragActive ? (
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-md border-2 border-dashed border-primary bg-background/90 text-primary">
+                  <FileUp className="h-5 w-5" />
+                  <span className="text-xs font-medium">Drop file to load its content</span>
+                </div>
+              ) : null}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <span>Existing variables keep their secret classification and metadata; only their values are updated.</span>
-              <span className={tooLarge ? "font-medium text-destructive" : ""}>{bytesLabel(size)} / 1.0 MB</span>
+              <span className={tooLarge ? "shrink-0 font-medium text-destructive" : "shrink-0"}>{bytesLabel(size)} / 1.0 MB</span>
             </div>
           </div>
 
