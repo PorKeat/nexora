@@ -3,15 +3,15 @@ import { cn } from "@/lib/utils";
 
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <span
+    // The ribbon mark is a transparent PNG with no background tile or container.
+    <img
+      src="/brand/nexora-mark.png"
+      alt=""
       aria-hidden
-      className={cn(
-        "inline-flex h-7 w-7 shrink-0 overflow-hidden rounded-[7px] bg-[#070707] ring-1 ring-white/10",
-        className,
-      )}
-    >
-      <img src="/brand/nexora-mark.png" alt="" width={28} height={28} className="h-full w-full object-cover" />
-    </span>
+      width={32}
+      height={32}
+      className={cn("inline-block h-7 w-7 shrink-0 object-contain", className)}
+    />
   );
 }
 

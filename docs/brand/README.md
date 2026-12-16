@@ -5,13 +5,13 @@ The supplied master artwork is the source of truth for the Nexora mark: an inter
 | File | Dimensions | Use |
 |---|---|---|
 | `nexora-logo-source.png` | 1536×1024 | Original supplied artwork, unmodified |
-| `nexora-logo.png` | 1200×800 | Optimized PNG for README and documentation |
-| `nexora-mark.png` | 256×256 | Rounded-square app-mark cropped from the source (`frontend/public/brand/nexora-mark.png`, `frontend/app/icon.png`) |
+| `nexora-logo.png` | 1200×800 | Transparent-background mark for README and documentation |
+| `nexora-mark.png` | 512×512 | Transparent ribbon mark with no background tile (`frontend/public/brand/nexora-mark.png`, `frontend/app/icon.png`) |
 
 Usage:
 
-- **Logo lockup:** mark + “Nexora” wordmark (`frontend/components/logo.tsx`).
-- **Favicon / app icon:** `frontend/app/icon.png`.
+- **Logo lockup:** transparent mark + “Nexora” wordmark (`frontend/components/logo.tsx`). No background container or tile.
+- **Favicon / app icon:** `frontend/app/icon.png` (256×256 transparent PNG).
 - **Documentation:** `README.md` header and screenshots in `docs/screenshots/`.
 
-Keep the mark uncropped inside its rounded-square tile, do not recolor the emblem, and avoid placing the wordmark on busy backgrounds. All product copy uses the name **Nexora**.
+Keep the ribbon uncropped, do not recolor the emblem, and avoid placing the wordmark on busy backgrounds. All product copy uses the name **Nexora**.

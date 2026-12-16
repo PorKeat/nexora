@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
-  BookOpen,
   Building2,
   Check,
   ChevronsUpDown,
@@ -43,8 +42,6 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/components/theme-provider";
 import { cn, titleCase } from "@/lib/utils";
-
-const DOCS_URL = "https://github.com/PorKeat/nexora/tree/main/docs";
 
 interface NavItem {
   href: string;
@@ -225,14 +222,6 @@ function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
       </div>
 
       <div className="ml-auto flex h-full items-center gap-0.5 px-3 sm:px-4">
-        <a
-          href={DOCS_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="hidden h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
-        >
-          <BookOpen className="h-3.5 w-3.5" /> Docs
-        </a>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -354,7 +343,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <div className="flex min-h-[60vh] items-center justify-center">
                 <div className="w-full max-w-md rounded-lg border bg-card p-8 text-center">
                   <div className="mx-auto mb-4 flex justify-center">
-                    <LogoMark className="h-11 w-11 rounded-lg" />
+                    <LogoMark className="h-11 w-11" />
                   </div>
                   <h1 className="text-base font-semibold tracking-tight">Create your first organization</h1>
                   <p className="mt-1.5 text-[13px] text-muted-foreground">
