@@ -140,15 +140,22 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         env.setUpdatedAt(now);
         environmentRepository.save(env);
 
-        // A developer creating a restricted environment keeps access to it through an explicit grant.
-        boolean creatorGrant = env.getAccessMode() == AccessMode.RESTRICTED
-                && projectAccess.projectRole() == ProjectRole.DEVELOPER;
-        if (creatorGrant) {
+        // The creator keeps access to a restricted environment through an explicit grant.
+        // Developers get developer access; project viewers get a read-only viewer grant.
+        EnvAccessLevel creatorGrantLevel = null;
+        if (env.getAccessMode() == AccessMode.RESTRICTED) {
+            if (projectAccess.projectRole() == ProjectRole.DEVELOPER) {
+                creatorGrantLevel = EnvAccessLevel.DEVELOPER;
+            } else if (projectAccess.projectRole() == ProjectRole.VIEWER) {
+                creatorGrantLevel = EnvAccessLevel.VIEWER;
+            }
+        }
+        if (creatorGrantLevel != null) {
             EnvironmentAccess grant = new EnvironmentAccess();
             grant.setId(UUID.randomUUID());
             grant.setEnvironmentId(env.getId());
             grant.setUserId(principal.userId());
-            grant.setAccessLevel(EnvAccessLevel.DEVELOPER);
+            grant.setAccessLevel(creatorGrantLevel);
             grant.setCanRevealSecrets(false);
             grant.setCreatedBy(actor.userId());
             grant.setCreatedAt(now);
@@ -158,9 +165,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         auditService.record(actor, project.getOrganizationId(), projectId, env.getId(), "ENVIRONMENT_CREATED", "environment", env.getId(),
                 Map.of("name", env.getName(), "slug", env.getSlug(), "type", env.getType().name(),
                         "accessMode", env.getAccessMode().name(), "revealPolicy", env.getRevealPolicy().name()));
-        if (creatorGrant) {
+        if (creatorGrantLevel != null) {
             auditService.record(actor, project.getOrganizationId(), projectId, env.getId(), "ENV_ACCESS_GRANTED", "user",
-                    principal.userId(), Map.of("accessLevel", EnvAccessLevel.DEVELOPER.name(), "canRevealSecrets", false,
+                    principal.userId(), Map.of("accessLevel", creatorGrantLevel.name(), "canRevealSecrets", false,
                             "reason", "RESTRICTED_ENVIRONMENT_CREATOR"));
         }
         return getEnvironment(principal, env.getId());

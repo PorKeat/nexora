@@ -286,12 +286,22 @@ class NexoraIntegrationTest {
         JsonNode activity = json(apiGet(dev, "/api/v1/projects/" + projectId + "/activity?limit=10", 200));
         assertTrue(activity.path("items").size() >= 1);
 
-        // Production is RESTRICTED: developer gets 404 until granted explicit access.
+        // Production is RESTRICTED: developer and viewer get 404 until granted explicit access.
         String prodSecret = "prod-secret-value-5521";
         JsonNode prodVar = json(perform(owner, post("/api/v1/environments/" + prodEnvId + "/variables"),
                 Map.of("key", "STRIPE_SECRET_KEY", "value", prodSecret, "isSecret", true), 201));
         assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/environments/" + prodEnvId).cookie(sessionCookie(dev)))
                 .andExpect(status().isNotFound()).andReturn()));
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get("/api/v1/environments/" + prodEnvId).cookie(sessionCookie(viewer)))
+                .andExpect(status().isNotFound()).andReturn()));
+        perform(owner, putAccess(prodEnvId, viewer.userId(), "VIEWER", false), 200);
+        JsonNode prodAsViewer = json(apiGet(viewer, "/api/v1/environments/" + prodEnvId, 200));
+        assertFalse(prodAsViewer.path("canWrite").asBoolean());
+        assertFalse(prodAsViewer.path("canReveal").asBoolean());
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(viewer,
+                post("/api/v1/environments/" + prodEnvId + "/variables/" + prodVar.path("id").asText() + "/reveal"), 403)));
+        perform(owner, delete("/api/v1/environments/" + prodEnvId + "/access/" + viewer.userId()), null, 200);
+        mvc.perform(get("/api/v1/environments/" + prodEnvId).cookie(sessionCookie(viewer))).andExpect(status().isNotFound());
         perform(owner, putAccess(prodEnvId, dev.userId(), "VIEWER", false), 200);
         JsonNode prodAsDev = json(apiGet(dev, "/api/v1/environments/" + prodEnvId, 200));
         assertFalse(prodAsDev.path("canWrite").asBoolean());
@@ -375,10 +385,13 @@ class NexoraIntegrationTest {
                 Map.of("name", "Testing", "type", "TESTING"), 201));
         assertFalse(viewerCreated.path("canWrite").asBoolean());
         assertFalse(viewerCreated.path("canManage").asBoolean());
+        JsonNode viewerRestricted = json(perform(viewer, post("/api/v1/projects/" + projectId + "/environments"),
+                Map.of("name", "Restricted Test", "type", "TESTING", "accessMode", "RESTRICTED"), 201));
+        assertFalse(viewerRestricted.path("canWrite").asBoolean());
 
         // Environments can be added and removed freely, including the final one.
         JsonNode withEnvs = json(apiGet(owner, "/api/v1/projects/" + projectId, 200));
-        assertEquals(3, withEnvs.path("environments").size());
+        assertEquals(4, withEnvs.path("environments").size());
         for (JsonNode env : withEnvs.path("environments")) {
             perform(owner, delete("/api/v1/environments/" + env.path("id").asText()), null, 204);
         }

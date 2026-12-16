@@ -220,8 +220,9 @@ public class AccessServiceImpl implements AccessService {
         if (projectRole == ProjectRole.ADMIN) {
             envRole = EnvRole.ADMIN;
         } else if (projectRole == ProjectRole.VIEWER) {
-            // Project viewers can never be elevated above read-only by an environment grant.
-            envRole = EnvRole.VIEWER;
+            // Project viewers can read open environments and restricted environments they are explicitly granted.
+            // Grants never elevate them above read-only.
+            envRole = environment.getAccessMode() == AccessMode.OPEN || grant != null ? EnvRole.VIEWER : EnvRole.NONE;
         } else { // project DEVELOPER
             if (environment.getAccessMode() == AccessMode.OPEN) {
                 envRole = EnvRole.DEVELOPER;
