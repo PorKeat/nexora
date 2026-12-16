@@ -1,19 +1,18 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { CheckCircle2, Copy, KeyRound, Laptop, Lock, LogOut, MonitorSmartphone, Save, ShieldCheck, ShieldOff, Smartphone, UserRound } from "lucide-react";
+import { ArrowUpRight, Building2, Check, CheckCircle2, Copy, KeyRound, Laptop, Lock, LogOut, MonitorSmartphone, Save, ShieldCheck, ShieldOff, Smartphone, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,11 +33,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
+import { OrgRoleBadge } from "@/components/domain";
+import { SettingsCard, SettingsCardHeader, SettingsHero, SettingsIconTile } from "@/components/layout/settings-shell";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuthProviders } from "@/lib/auth-config";
 import { useAuth } from "@/lib/auth";
-import { copyToClipboard, formatDate, formatRelative } from "@/lib/utils";
-import type { SessionView, User } from "@/types/api";
+import { cn, copyToClipboard, formatDate, formatRelative } from "@/lib/utils";
+import type { OrgMembership, SessionView, User } from "@/types/api";
 
 function passwordProblem(password: string): string | null {
   if (password.length < 12 || password.length > 128) return "Use between 12 and 128 characters";
@@ -75,6 +76,66 @@ function describeAgent(agent?: string): { label: string; icon: React.ComponentTy
   return { label: "Browser session", icon: Laptop };
 }
 
+function ProfileSummary({
+  user,
+  activeOrg,
+  organizations,
+  localEnabled,
+}: {
+  user: User;
+  activeOrg: OrgMembership | null;
+  organizations: OrgMembership[];
+  localEnabled: boolean;
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_0_0_hsl(var(--foreground)/0.035)_inset,0_22px_54px_-46px_rgb(0_0_0/0.8)]">
+      <div className="relative h-24 overflow-hidden bg-gradient-to-br from-primary/30 via-primary/10 to-transparent">
+        <div aria-hidden className="absolute inset-0 opacity-50 [background-image:linear-gradient(to_right,hsl(var(--border)/0.6)_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border)/0.6)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_80%)]" />
+        <div aria-hidden className="absolute -right-5 -top-10 h-32 w-32 rounded-full bg-primary/25 blur-2xl" />
+        <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+      </div>
+      <div className="relative px-4 pb-4">
+        <div className="-mt-8 inline-flex rounded-full ring-4 ring-card">
+          <Avatar name={user.name} size="lg" className="h-16 w-16 border-2 border-primary/20 bg-gradient-to-br from-primary/25 via-primary/10 to-card text-[17px] text-foreground shadow-[0_12px_28px_-12px_hsl(var(--primary)/0.65)]" />
+        </div>
+        <div className="mt-3 min-w-0">
+          <h2 className="truncate text-[16px] font-semibold tracking-[-0.02em]">{user.name}</h2>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{user.email}</p>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {activeOrg ? (
+            <Badge variant="outline" className="max-w-full gap-1">
+              <Building2 className="h-3 w-3 shrink-0" /> <span className="truncate">{activeOrg.name}</span>
+            </Badge>
+          ) : null}
+          {activeOrg ? <OrgRoleBadge role={activeOrg.role} /> : null}
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-border/60 pt-3 text-[11px]">
+          <div className="rounded-lg border border-border/60 bg-background/40 px-2.5 py-2">
+            <dt className="text-muted-foreground">Joined</dt>
+            <dd className="mt-1 text-[12px] font-medium">{formatDate(user.createdAt, false)}</dd>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-background/40 px-2.5 py-2">
+            <dt className="text-muted-foreground">Organizations</dt>
+            <dd className="mt-1 text-[12px] font-medium tabular-nums">{organizations.length}</dd>
+          </div>
+        </dl>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <Badge variant={user.mfaEnabled ? "success" : "outline"}>{user.mfaEnabled ? "MFA enabled" : "MFA off"}</Badge>
+          <Badge variant="neutral">{localEnabled ? "Local account" : "Social account"}</Badge>
+        </div>
+        <Link
+          href="/app/tokens"
+          className="group mt-4 flex items-center justify-between rounded-xl border border-border/70 bg-background/40 px-3 py-2.5 text-[12px] font-medium transition-colors hover:border-primary/30 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex items-center gap-2"><KeyRound className="h-3.5 w-3.5 text-primary" /> API tokens</span>
+          <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function ProfileCard({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const {
@@ -100,36 +161,46 @@ function ProfileCard({ user }: { user: User }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><UserRound className="h-4 w-4 text-primary" /> Profile</CardTitle>
-        <CardDescription>Your name is shown next to changes and secret reveals across the workspace.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="mb-5 flex items-center gap-3">
-          <Avatar name={user.name} size="lg" />
-          <div>
-            <div className="text-sm font-medium">{user.name}</div>
-            <div className="text-xs text-muted-foreground">{user.email} · joined {formatDate(user.createdAt, false)}</div>
+    <SettingsCard>
+      <SettingsCardHeader
+        icon={UserRound}
+        title="Profile"
+        description="Your name is shown next to changes and secret reveals across the workspace."
+        action={isDirty ? <Badge variant="warning">Unsaved changes</Badge> : undefined}
+      />
+      <div className="p-5">
+        <form onSubmit={handleSubmit(save)} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="profile-name">Full name</Label>
+              <Input id="profile-name" autoComplete="name" aria-invalid={!!errors.name} {...register("name")} />
+              {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="profile-email">Email address</Label>
+              <Input id="profile-email" value={user.email} disabled readOnly className="bg-muted/30" />
+              <p className="text-[11px] text-muted-foreground">Email changes are not self-service; contact an organization owner.</p>
+            </div>
           </div>
-        </div>
-        <form onSubmit={handleSubmit(save)} className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="profile-name">Full name</Label>
-            <Input id="profile-name" autoComplete="name" aria-invalid={!!errors.name} {...register("name")} />
-            {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="profile-email">Email address</Label>
-            <Input id="profile-email" value={user.email} disabled readOnly />
-            <p className="text-[11px] text-muted-foreground">Email changes are not self-service; contact an organization owner.</p>
-          </div>
-          <div className="sm:col-span-2 flex justify-end">
+          <div className="flex justify-end border-t border-border/60 pt-4">
             <Button type="submit" size="sm" loading={isSubmitting} disabled={!isDirty || isSubmitting}><Save /> Save profile</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsCard>
+  );
+}
+
+function RequirementPill({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors",
+        ok ? "border-success/30 bg-success/10 text-success" : "border-border/70 bg-muted/30 text-muted-foreground",
+      )}
+    >
+      <Check className={cn("h-3 w-3", ok ? "opacity-100" : "opacity-40")} /> {label}
+    </span>
   );
 }
 
@@ -138,8 +209,15 @@ function PasswordCard() {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<PasswordValues>({ resolver: zodResolver(passwordSchema), defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" } });
+
+  const newPassword = watch("newPassword") ?? "";
+  const confirmPassword = watch("confirmPassword") ?? "";
+  const lengthOk = newPassword.length >= 12 && newPassword.length <= 128;
+  const classesOk = [/[A-Z]/, /[a-z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(newPassword)).length >= 3;
+  const matchOk = confirmPassword.length > 0 && newPassword === confirmPassword;
 
   async function change(values: PasswordValues) {
     try {
@@ -152,34 +230,44 @@ function PasswordCard() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Password</CardTitle>
-        <CardDescription>Changing your password revokes every other active session and all pending reset links.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit(change)} className="grid gap-4 sm:grid-cols-3" noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="current-password">Current password</Label>
-            <Input id="current-password" type="password" autoComplete="current-password" aria-invalid={!!errors.currentPassword} {...register("currentPassword")} />
-            {errors.currentPassword ? <p className="text-xs text-destructive">{errors.currentPassword.message}</p> : null}
+    <SettingsCard>
+      <SettingsCardHeader
+        icon={KeyRound}
+        tone="amber"
+        title="Password"
+        description="Changing your password revokes every other active session and all pending reset links."
+      />
+      <div className="p-5">
+        <form onSubmit={handleSubmit(change)} className="space-y-5" noValidate>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="current-password">Current password</Label>
+              <Input id="current-password" type="password" autoComplete="current-password" aria-invalid={!!errors.currentPassword} {...register("currentPassword")} />
+              {errors.currentPassword ? <p className="text-xs text-destructive">{errors.currentPassword.message}</p> : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-password">New password</Label>
+              <Input id="new-password" type="password" autoComplete="new-password" aria-invalid={!!errors.newPassword} {...register("newPassword")} />
+              {errors.newPassword ? <p className="text-xs text-destructive">{errors.newPassword.message}</p> : <p className="text-[11px] text-muted-foreground">12+ characters, three character classes.</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-new-password">Confirm new password</Label>
+              <Input id="confirm-new-password" type="password" autoComplete="new-password" aria-invalid={!!errors.confirmPassword} {...register("confirmPassword")} />
+              {errors.confirmPassword ? <p className="text-xs text-destructive">{errors.confirmPassword.message}</p> : null}
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-password">New password</Label>
-            <Input id="new-password" type="password" autoComplete="new-password" aria-invalid={!!errors.newPassword} {...register("newPassword")} />
-            {errors.newPassword ? <p className="text-xs text-destructive">{errors.newPassword.message}</p> : <p className="text-[11px] text-muted-foreground">12+ characters, three character classes.</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">Password strength</span>
+            <RequirementPill ok={lengthOk} label="12+ characters" />
+            <RequirementPill ok={classesOk} label="3 character classes" />
+            <RequirementPill ok={matchOk} label="Passwords match" />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="confirm-new-password">Confirm new password</Label>
-            <Input id="confirm-new-password" type="password" autoComplete="new-password" aria-invalid={!!errors.confirmPassword} {...register("confirmPassword")} />
-            {errors.confirmPassword ? <p className="text-xs text-destructive">{errors.confirmPassword.message}</p> : null}
-          </div>
-          <div className="sm:col-span-3 flex justify-end">
+          <div className="flex justify-end border-t border-border/60 pt-4">
             <Button type="submit" size="sm" loading={isSubmitting}><Lock /> Update password</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsCard>
   );
 }
 
@@ -260,26 +348,47 @@ function MfaCard({ user }: { user: User }) {
   }
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div>
-          <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-primary" /> Multi-factor authentication</CardTitle>
-          <CardDescription className="mt-1.5">Add a TOTP authenticator app (1Password, Google Authenticator, etc.) as a second factor for browser and CLI sign-in.</CardDescription>
+    <>
+      <SettingsCard>
+        <SettingsCardHeader
+          icon={ShieldCheck}
+          tone={user.mfaEnabled ? "emerald" : "primary"}
+          title="Multi-factor authentication"
+          description="Add a TOTP authenticator app (1Password, Google Authenticator, etc.) as a second factor for browser and CLI sign-in."
+          action={user.mfaEnabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="outline">Off</Badge>}
+        />
+        <div className="p-5">
+          {user.mfaEnabled ? (
+            <div className="flex flex-col gap-4 rounded-xl border border-success/25 bg-gradient-to-br from-success/[0.08] via-background/40 to-background/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <SettingsIconTile icon={ShieldCheck} tone="emerald" />
+                <div>
+                  <p className="text-[13px] font-medium">Second factor is active</p>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
+                    Signing in requires a 6-digit code or a one-time recovery code. Recovery codes are generated again if you disable and re-enable MFA.
+                  </p>
+                </div>
+              </div>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => { setDisablePassword(""); setDisableCode(""); setDisableOpen(true); }}>
+                <ShieldOff /> Disable MFA
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-gradient-to-br from-muted/40 via-background/30 to-background/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <SettingsIconTile icon={ShieldCheck} />
+                <div>
+                  <p className="text-[13px] font-medium">Add an authenticator app</p>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
+                    Use 1Password, Google Authenticator, or any TOTP app as a second factor for browser and CLI sign-in. You&apos;ll receive ten one-time recovery codes when you enable MFA and can store them somewhere safe.
+                  </p>
+                </div>
+              </div>
+              <Button size="sm" loading={busy} className="shrink-0" onClick={() => void beginSetup()}><ShieldCheck /> Set up MFA</Button>
+            </div>
+          )}
         </div>
-        {user.mfaEnabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="outline">Off</Badge>}
-      </CardHeader>
-      <CardContent className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-xl text-xs leading-relaxed text-muted-foreground">
-          {user.mfaEnabled
-            ? "Signing in now requires a 6-digit code or a one-time recovery code. You'll receive ten recovery codes when you disable and re-enable MFA."
-            : "Recovery codes are generated once when you enable MFA. Store them somewhere safe — each code works a single time if you lose your authenticator."}
-        </p>
-        {user.mfaEnabled ? (
-          <Button variant="outline" size="sm" onClick={() => { setDisablePassword(""); setDisableCode(""); setDisableOpen(true); }}><ShieldOff /> Disable MFA</Button>
-        ) : (
-          <Button size="sm" loading={busy} onClick={() => void beginSetup()}><ShieldCheck /> Set up MFA</Button>
-        )}
-      </CardContent>
+      </SettingsCard>
 
       <Dialog open={setupOpen} onOpenChange={(open) => { if (!open) closeSetup(); }}>
         <DialogContent size="md">
@@ -367,7 +476,7 @@ function MfaCard({ user }: { user: User }) {
           </form>
         </DialogContent>
       </Dialog>
-    </Card>
+    </>
   );
 }
 
@@ -420,48 +529,75 @@ function SessionsCard() {
   const sessions = query.data?.items ?? [];
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div>
-          <CardTitle className="flex items-center gap-2"><MonitorSmartphone className="h-4 w-4 text-primary" /> Active sessions</CardTitle>
-          <CardDescription className="mt-1.5">Browser sessions are opaque tokens stored hashed. Revoking a session takes effect on its next request.</CardDescription>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setRevokeOthersOpen(true)} disabled={sessions.length <= 1}><LogOut /> Revoke others</Button>
-      </CardHeader>
-      <CardContent>
-        {query.isLoading ? (
-          <div className="space-y-3">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
-        ) : query.isError ? (
-          <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
-        ) : (
-          <div className="divide-y rounded-lg border">
-            {sessions.map((session) => {
-              const agent = describeAgent(session.userAgent);
-              return (
-                <div key={session.id} className="flex flex-wrap items-center gap-3 px-3.5 py-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-md border bg-background text-muted-foreground"><agent.icon className="h-3.5 w-3.5" /></span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13px] font-medium">{agent.label}</span>
-                      {session.current ? <Badge variant="success">This device</Badge> : null}
+    <>
+      <SettingsCard>
+        <SettingsCardHeader
+          icon={MonitorSmartphone}
+          tone="sky"
+          title="Active sessions"
+          description="Browser sessions are opaque tokens stored hashed. Revoking a session takes effect on its next request."
+          action={
+            <>
+              {query.data ? <Badge variant="outline">{sessions.length} active</Badge> : null}
+              <Button variant="outline" size="sm" onClick={() => setRevokeOthersOpen(true)} disabled={sessions.length <= 1}><LogOut /> Revoke others</Button>
+            </>
+          }
+        />
+        <div className="p-5">
+          {query.isLoading ? (
+            <div className="space-y-3">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
+          ) : query.isError ? (
+            <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border/70">
+              {sessions.map((session, index) => {
+                const agent = describeAgent(session.userAgent);
+                return (
+                  <div
+                    key={session.id}
+                    className={cn(
+                      "flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors hover:bg-accent/20",
+                      index > 0 && "border-t border-border/60",
+                      session.current && "bg-primary/[0.035]",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+                        session.current ? "border-primary/30 bg-primary/10 text-primary" : "border-border/70 bg-muted/30 text-muted-foreground",
+                      )}
+                    >
+                      <agent.icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-medium">{agent.label}</span>
+                        {session.current ? <Badge variant="success">This device</Badge> : null}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                        <span className="font-mono">{session.ipAddress ?? "unknown IP"}</span>
+                        <span className="text-muted-foreground/40">•</span>
+                        <span>Last active {formatRelative(session.lastUsedAt)}</span>
+                        <span className="text-muted-foreground/40">•</span>
+                        <span>Expires {formatDate(session.expiresAt, false)}</span>
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                      <span className="font-mono">{session.ipAddress ?? "unknown IP"}</span>
-                      <span>·</span>
-                      <span>Last active {formatRelative(session.lastUsedAt)}</span>
-                      <span>·</span>
-                      <span>Expires {formatDate(session.expiresAt, false)}</span>
-                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 text-xs text-muted-foreground hover:text-destructive"
+                      onClick={() => { if (session.current) setRevokingId(session.id); else void revoke(session); }}
+                      disabled={busy}
+                    >
+                      {session.current ? "Sign out" : "Revoke"}
+                    </Button>
                   </div>
-                  <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground hover:text-destructive" onClick={() => { if (session.current) setRevokingId(session.id); else void revoke(session); }} disabled={busy}>
-                    {session.current ? "Sign out" : "Revoke"}
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </CardContent>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </SettingsCard>
 
       <AlertDialog open={!!revokingId} onOpenChange={(open) => !open && setRevokingId(null)}>
         <AlertDialogContent>
@@ -488,23 +624,61 @@ function SessionsCard() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </>
   );
 }
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, activeOrg, organizations } = useAuth();
   const providersQuery = useAuthProviders();
   const localEnabled = providersQuery.data?.localEnabled ?? false;
+  const providers = providersQuery.data;
+  const socialCount = providers ? Number(providers.google) + Number(providers.github) : 0;
+  const methodLabel = localEnabled && socialCount > 0 ? "Password + social" : localEnabled ? "Password sign-in" : socialCount > 0 ? "Social sign-in" : "Account security";
+
   if (!user) return null;
+
+  const sections = [
+    { href: "#profile", label: "Profile", icon: UserRound },
+    ...(localEnabled ? [{ href: "#password", label: "Password", icon: KeyRound }] : []),
+    ...(localEnabled ? [{ href: "#mfa", label: "Multi-factor authentication", icon: ShieldCheck }] : []),
+    { href: "#sessions", label: "Active sessions", icon: MonitorSmartphone },
+  ];
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <PageHeader title="Personal settings" description="Manage your profile, sign-in security, multi-factor authentication, and active sessions." />
-      <div className="space-y-5">
-        <ProfileCard user={user} />
-        {localEnabled ? <PasswordCard /> : null}
-        {localEnabled ? <MfaCard user={user} /> : null}
-        <SessionsCard />
+    <div>
+      <SettingsHero
+        active="personal"
+        icon={UserRound}
+        title="Personal settings"
+        description="Manage your profile, sign-in security, multi-factor authentication, and active sessions."
+        actions={<Badge variant="outline" className="gap-1.5"><ShieldCheck className="h-3 w-3" /> {methodLabel}</Badge>}
+      />
+
+      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+          <ProfileSummary user={user} activeOrg={activeOrg} organizations={organizations} localEnabled={localEnabled} />
+          <nav aria-label="Personal settings sections" className="hidden rounded-2xl border border-border/80 bg-card p-2 lg:block">
+            <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-medium text-muted-foreground">On this page</p>
+            {sections.map((section) => (
+              <a
+                key={section.href}
+                href={section.href}
+                className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <section.icon className="h-3.5 w-3.5 text-muted-foreground/80 group-hover:text-primary" />
+                {section.label}
+              </a>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="min-w-0 space-y-5">
+          <div id="profile" className="scroll-mt-6"><ProfileCard user={user} /></div>
+          {localEnabled ? <div id="password" className="scroll-mt-6"><PasswordCard /></div> : null}
+          {localEnabled ? <div id="mfa" className="scroll-mt-6"><MfaCard user={user} /></div> : null}
+          <div id="sessions" className="scroll-mt-6"><SessionsCard /></div>
+        </div>
       </div>
     </div>
   );
