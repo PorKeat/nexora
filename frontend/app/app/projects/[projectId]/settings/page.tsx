@@ -126,7 +126,7 @@ export default function ProjectSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>
-          <CardDescription>Project details shown across the dashboard. The slug is fixed after creation.</CardDescription>
+          <CardDescription>Project name, slug, and description.</CardDescription>
         </CardHeader>
         <CardContent>
           <form noValidate onSubmit={handleSubmit(save)} className="space-y-4">
@@ -161,8 +161,8 @@ export default function ProjectSettingsPage() {
           <CardTitle>Archive</CardTitle>
           <CardDescription>
             {isArchived
-              ? "This project is archived. Environments are read-only until it is restored; all data remains intact."
-              : "Archiving makes every environment read-only while preserving variables, history, members, and audit logs. You can restore at any time."}
+              ? "Archived — read-only until restored."
+              : "Makes every environment read-only. Restore at any time."}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex justify-end">
@@ -178,7 +178,7 @@ export default function ProjectSettingsPage() {
           <CardHeader>
             <CardTitle className="text-destructive">Danger zone</CardTitle>
             <CardDescription>
-              Permanently delete this project and all of its environments, variables, version history, explicit access grants, and webhook-independent data. This cannot be undone.
+              Permanently delete this project and all its data.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex justify-end">
@@ -213,7 +213,7 @@ export default function ProjectSettingsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {project.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes the project and all environments, variables, snapshots, and explicit access grants. API tokens bound to this project are revoked. This action cannot be undone.
+              This permanently deletes all environments, variables, snapshots, and access grants. API tokens bound to this project are revoked.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1.5">

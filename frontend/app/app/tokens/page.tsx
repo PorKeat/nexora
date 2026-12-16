@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/switch";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
@@ -132,7 +132,7 @@ function CreateTokenDialog({
         <DialogHeader>
           <DialogTitle>Create API token</DialogTitle>
           <DialogDescription>
-            API tokens authenticate the CLI and CI/CD pipelines. They can only call sync and CLI endpoints, and always inherit your current access — if you lose project access, the token stops working too.
+            Tokens can only call CLI and sync endpoints and inherit your current access.
           </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="space-y-4">
@@ -144,7 +144,7 @@ function CreateTokenDialog({
             <div className="space-y-1.5">
               <Label htmlFor="token-days">Expires in (days)</Label>
               <Input id="token-days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
-              <p className="text-[11px] text-muted-foreground">1–365 · prefer short-lived</p>
+              <p className="text-[11px] text-muted-foreground">1–365 days</p>
             </div>
           </div>
 
@@ -155,14 +155,14 @@ function CreateTokenDialog({
                 <Checkbox checked={scopes.read} onCheckedChange={(checked) => setScopes((s) => ({ ...s, read: checked === true }))} aria-label="sync:read scope" className="mt-0.5" />
                 <span>
                   <span className="flex items-center gap-1.5 text-xs font-semibold"><ScopeBadge scope="sync:read" /></span>
-                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">Pull configuration, check status, plan pushes, and run commands with <code className="font-mono">nexora run</code>.</span>
+                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">Pull config, check status, plan pushes, and run commands.</span>
                 </span>
               </label>
               <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors", scopes.write ? "border-primary/40 bg-primary/[0.04]" : "hover:bg-accent/40")}>
                 <Checkbox checked={scopes.write} onCheckedChange={(checked) => setScopes((s) => ({ ...s, write: checked === true }))} aria-label="sync:write scope" className="mt-0.5" />
                 <span>
                   <span className="flex items-center gap-1.5 text-xs font-semibold"><ScopeBadge scope="sync:write" /></span>
-                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">Apply pushes from <code className="font-mono">nexora push</code>. Sync writes require the token owner to also have write and reveal access.</span>
+                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">Push changes. Requires write and reveal access.</span>
                 </span>
               </label>
             </div>
@@ -180,7 +180,6 @@ function CreateTokenDialog({
                   ...(projectsQuery.data?.items ?? []).map((p) => ({ value: p.id, label: p.name })),
                 ]}
               />
-              <p className="text-[11px] text-muted-foreground">Restrict the token to one project. Recommended for CI.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="token-env">Environment binding <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -194,14 +193,13 @@ function CreateTokenDialog({
                   ...(projectQuery.data?.environments ?? []).map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` })),
                 ]}
               />
-              <p className="text-[11px] text-muted-foreground">Bind to a single environment for the tightest scope.</p>
             </div>
           </div>
 
           {scopes.write ? (
             <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-[11px] leading-relaxed">
               <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-              <span>Write-capable tokens can push configuration to every environment they cover. Use <span className="font-medium">sync:read</span> only for deployment pipelines unless they must update config.</span>
+              <span>Write tokens can push to every environment they cover.</span>
             </div>
           ) : null}
 
@@ -250,7 +248,7 @@ export default function TokensPage() {
     <div>
       <PageHeader
         title="API Tokens"
-        description="Scoped, revocable bearer tokens for the Nexora CLI and CI/CD pipelines. Tokens are stored as SHA-256 hashes and shown only once at creation."
+        description="Scoped, revocable tokens for the CLI and CI. Shown once at creation."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching ? "animate-spin" : ""} /> Refresh</Button>
@@ -270,7 +268,7 @@ export default function TokensPage() {
                   <Badge variant="warning">Shown once</Badge>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Copy this token now and store it in your CI provider&apos;s secret store. It expires {formatDate(created.token.expiresAt)} and cannot be displayed again.
+                  Copy this token now — it won&apos;t be shown again. Expires {formatDate(created.token.expiresAt)}.
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                   <code className="min-w-0 flex-1 select-all break-all rounded-md border bg-background px-3 py-2 font-mono text-[11.5px]">{created.apiToken}</code>
@@ -281,27 +279,12 @@ export default function TokensPage() {
 export NEXORA_TOKEN="<paste token>"
 nexora status`}
                 </pre>
-                <p className="mt-2 text-[11px] text-muted-foreground">The API URL for the CLI is typically your backend origin; when using a reverse proxy that exposes <code className="font-mono">/api/v1</code> on the dashboard origin, point the CLI there instead.</p>
               </div>
               <Button variant="ghost" size="icon-sm" onClick={() => setCreated(null)} aria-label="Dismiss token"><X /></Button>
             </div>
           </CardContent>
         </Card>
       ) : null}
-
-      <Card className="mb-5">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">How tokens work</CardTitle>
-          <CardDescription className="text-xs">
-            Send tokens as <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">Authorization: Bearer nexora_…</code>. API tokens can only call <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">/api/v1/sync</code>, <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">/api/v1/cli</code>, and CLI logout — never management or reveal endpoints with a browser session.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-          <div className="rounded-md border bg-background/60 px-3 py-2.5"><span className="font-medium text-foreground">Expiring</span> · 1–365 days, enforced server-side on every request.</div>
-          <div className="rounded-md border bg-background/60 px-3 py-2.5"><span className="font-medium text-foreground">Revocable</span> · revocation takes effect on the very next request.</div>
-          <div className="rounded-md border bg-background/60 px-3 py-2.5"><span className="font-medium text-foreground">Access-checked</span> · owner permissions are re-evaluated live; bindings can only narrow them.</div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardContent className="p-0">
@@ -318,7 +301,7 @@ nexora status`}
               className="border-0"
               icon={<KeyRound className="h-5 w-5" />}
               title="No API tokens yet"
-              description="Create a token to authenticate the CLI in scripts, or sign in through the CLI with nexora login to get a user-level CLI token automatically."
+              description="Create a scoped token for the CLI or CI."
               action={<Button size="sm" onClick={() => setCreateOpen(true)}><Plus /> Create token</Button>}
             />
           ) : (

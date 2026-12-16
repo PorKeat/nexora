@@ -194,8 +194,8 @@ export function VersionHistoryView() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Version history</h2>
-          <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            Every change creates an immutable snapshot. Restore any version, or compare old and new snapshots — secrets stay masked.
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Restore snapshots or compare versions. Secrets stay masked.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -235,7 +235,7 @@ export function VersionHistoryView() {
         <EmptyState
           icon={<History className="h-5 w-5" />}
           title="No versions yet"
-          description={`${env?.name ?? "This environment"} is empty. Add a variable, import a file, or push from the CLI — each change creates the first version.`}
+          description="Add variables to start creating versions."
           action={<Button asChild><Link href={`${base}/environments/${envId}`}>Add variables</Link></Button>}
         />
       ) : (
@@ -326,7 +326,7 @@ export function VersionHistoryView() {
                   )}
                   <p className="mt-4 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
                     <Lock className="mt-0.5 h-3 w-3 shrink-0" />
-                    Secret values are never displayed in version history. They are decrypted only inside the backend when restoring a snapshot.
+                    Secret values stay masked in history.
                   </p>
                 </CardContent>
               </>

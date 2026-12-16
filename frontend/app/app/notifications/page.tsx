@@ -75,7 +75,7 @@ export default function NotificationsPage() {
     <div>
       <PageHeader
         title="Notifications"
-        description="In-app alerts for configuration changes, secret reveals, exports, webhook failures, and access updates. Notifications never contain secret values."
+        description="Alerts for changes, reveals, and access updates."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching ? "animate-spin" : ""} /> Refresh</Button>
@@ -122,7 +122,7 @@ export default function NotificationsPage() {
               className="border-0"
               icon={unreadOnly ? <CheckCheck className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
               title={unreadOnly ? "You're all caught up" : "No notifications yet"}
-              description={unreadOnly ? "There are no unread notifications." : "When teammates reveal secrets, push changes, or a webhook fails, alerts will appear here."}
+              description={unreadOnly ? "No unread notifications." : "Alerts will appear here."}
               action={unreadOnly ? <Button variant="outline" size="sm" onClick={() => { setUnreadOnly(false); setPage(0); }}>View all notifications</Button> : undefined}
             />
           ) : (

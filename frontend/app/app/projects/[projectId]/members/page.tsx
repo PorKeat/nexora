@@ -93,13 +93,12 @@ function AddMemberDialog({
         <DialogHeader>
           <DialogTitle>Add project member</DialogTitle>
           <DialogDescription>
-            Grant an existing organization member access to this project. Environment access follows each environment&apos;s policy.
+            Add an existing organization member to this project.
           </DialogDescription>
         </DialogHeader>
         {candidates.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-muted/30 px-4 py-6 text-center text-sm text-muted-foreground">
-            {existingCount === 0 ? "No organization members available to add." : "Everyone in the organization already has project access or is an organization admin."}{" "}
-            Invite people from the Team page first.
+            {existingCount === 0 ? "No members available to add. Invite people from the Team page first." : "Everyone already has project access or is an organization admin."}
           </div>
         ) : (
           <form noValidate onSubmit={submit} className="space-y-4">
@@ -116,9 +115,9 @@ function AddMemberDialog({
               <Label htmlFor="member-role">Project role</Label>
               <Select id="member-role" value={role} onValueChange={(value) => setRole(value as ProjectRole)} options={PROJECT_ROLES} />
               <p className="text-xs leading-relaxed text-muted-foreground">
-                {role === "ADMIN" && "Can manage project settings, members, environments, and all access policies."}
-                {role === "DEVELOPER" && "Can create environments and edit variables in open environments and any restricted environment they are granted."}
-                {role === "VIEWER" && "Read-only access to open environments. Viewers can never reveal secrets."}
+                {role === "ADMIN" && "Manage project settings, members, and access."}
+                {role === "DEVELOPER" && "Create environments and edit accessible variables."}
+                {role === "VIEWER" && "Read-only. Never reveals secrets."}
               </p>
             </div>
             <DialogFooter>
@@ -191,9 +190,7 @@ export default function ProjectMembersPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Project members</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Organization owners and admins already have full access to every project. Explicit members below can be fine-tuned per environment.
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Organization admins always have full access.</p>
         </div>
         {canManage ? (
           <Button size="sm" onClick={() => setAddOpen(true)}><Plus /> Add member</Button>
@@ -221,7 +218,7 @@ export default function ProjectMembersPage() {
               className="border-0"
               icon={<Users className="h-5 w-5" />}
               title={query.data?.members.length === 0 ? "No explicit project members" : "No members match your search"}
-              description={query.data?.members.length === 0 ? (canManage ? "Add developers and viewers from your organization so they can work in this project." : "A project admin can add you as a project member.") : "Try a different name or email."}
+              description={query.data?.members.length === 0 ? (canManage ? "Add organization members to this project." : "No project members yet.") : "Try a different search."}
               action={canManage && query.data?.members.length === 0 ? <Button size="sm" onClick={() => setAddOpen(true)}><Plus /> Add member</Button> : undefined}
             />
           ) : (
@@ -230,7 +227,7 @@ export default function ProjectMembersPage() {
                 <thead>
                   <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
                     <th className="px-4 py-2.5 font-medium">Member</th>
-                    <th className="px-4 py-2.5 font-medium">Organization role</th>
+                    <th className="px-4 py-2.5 font-medium">Org role</th>
                     <th className="px-4 py-2.5 font-medium">Project role</th>
                     <th className="px-4 py-2.5 font-medium">Added</th>
                     {canManage ? <th className="px-4 py-2.5 text-right font-medium">Actions</th> : null}

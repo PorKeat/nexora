@@ -17,9 +17,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByEmail(String email);
 
     @Query("""
-            select u from User u
-            where (u.mfaKekId is not null and u.mfaKekId <> :activeKekId)
-               or (u.mfaPendingKekId is not null and u.mfaPendingKekId <> :activeKekId)
+            select distinct u from User u, OrganizationMember m
+            where m.userId = u.id
+              and m.organizationId = :organizationId
+              and ((u.mfaKekId is not null and u.mfaKekId <> :activeKekId)
+                or (u.mfaPendingKekId is not null and u.mfaPendingKekId <> :activeKekId))
             """)
-    List<User> findUsersWithMfaWrappedByOtherKeks(@Param("activeKekId") String activeKekId);
+    List<User> findUsersWithMfaWrappedByOtherKeksInOrganization(@Param("organizationId") UUID organizationId,
+                                                               @Param("activeKekId") String activeKekId);
 }

@@ -37,9 +37,11 @@ function EnvironmentCard({ env }: { env: EnvironmentSummary }) {
         </span>
       </div>
 
-      <p className="mt-3.5 line-clamp-2 min-h-[38px] text-[13px] leading-relaxed text-muted-foreground">
-        {env.description || "No description provided."}
-      </p>
+      {env.description ? (
+        <p className="mt-3.5 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
+          {env.description}
+        </p>
+      ) : null}
 
       <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
         <AccessModeBadge mode={env.accessMode} />
@@ -76,21 +78,21 @@ export default function ProjectOverviewPage() {
           <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><Layers className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.environments.length}</div>
-            <div className="mt-1 text-xs text-muted-foreground">Environments you can access</div>
+            <div className="mt-1 text-xs text-muted-foreground">Environments</div>
           </div>
         </div>
         <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
           <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><Users className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.memberCount}</div>
-            <div className="mt-1 text-xs text-muted-foreground">Project members</div>
+            <div className="mt-1 text-xs text-muted-foreground">Members</div>
           </div>
         </div>
         <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
           <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><KeyRound className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.environments.reduce((sum, env) => sum + env.variableCount, 0)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">Variables in accessible environments</div>
+            <div className="mt-1 text-xs text-muted-foreground">Variables</div>
           </div>
         </div>
       </div>
@@ -99,14 +101,13 @@ export default function ProjectOverviewPage() {
         <div className="mb-3 flex items-end justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold tracking-tight">Environments</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Each environment has independent variables, versions, permissions, and reveal policies.</p>
           </div>
         </div>
         {project.environments.length === 0 ? (
           <EmptyState
             icon={<Layers className="h-5 w-5" />}
             title="No environments yet"
-            description={project.status === "ARCHIVED" ? "Restore this project from Settings to add environments." : "Create an environment to start adding variables."}
+            description={project.status === "ARCHIVED" ? "Restore this project from Settings to add environments." : "Add an environment to start adding variables."}
             action={project.capabilities.canCreateEnvironment ? <CreateEnvironmentDialog projectId={projectId} trigger={<Button><Plus /> New environment</Button>} /> : undefined}
           />
         ) : (
@@ -123,7 +124,7 @@ export default function ProjectOverviewPage() {
           <CardHeader className="flex-row items-start justify-between space-y-0">
             <div>
               <CardTitle>Recent activity</CardTitle>
-              <CardDescription>Latest configuration and access events in this project</CardDescription>
+              <CardDescription>Latest activity</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
               <Link href={`/app/projects/${projectId}/activity`}>View all <ArrowRight /></Link>
@@ -137,7 +138,7 @@ export default function ProjectOverviewPage() {
             ) : activityQuery.isError ? (
               <ErrorState message="Project activity could not be loaded." onRetry={() => void activityQuery.refetch()} className="border-0 py-6" />
             ) : !activityQuery.data || activityQuery.data.items.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">No activity yet. Add a variable or push from the CLI.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">No activity yet.</p>
             ) : (
               <div className="divide-y">
                 {activityQuery.data.items.map((log) => (
@@ -158,14 +159,14 @@ export default function ProjectOverviewPage() {
           <Card>
             <CardHeader>
               <CardTitle>Configuration tools</CardTitle>
-              <CardDescription>Inspect drift and history across environments</CardDescription>
+              <CardDescription>Compare and restore configuration</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               <Link href={`/app/projects/${projectId}/compare`} className="group flex items-center gap-3 rounded-md border bg-background/60 px-3 py-2.5 transition-colors hover:border-primary/30 hover:bg-accent/50">
                 <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><GitCompareArrows className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium">Compare environments</span>
-                  <span className="block text-[11px] text-muted-foreground">Find changed, missing, and extra variables</span>
+                  <span className="block text-[11px] text-muted-foreground">Find drift and missing keys</span>
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>
@@ -173,7 +174,7 @@ export default function ProjectOverviewPage() {
                 <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><History className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium">Version history</span>
-                  <span className="block text-[11px] text-muted-foreground">Audit changes and restore previous snapshots</span>
+                  <span className="block text-[11px] text-muted-foreground">Compare versions and restore snapshots</span>
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>
@@ -183,7 +184,7 @@ export default function ProjectOverviewPage() {
           <Card className="bg-muted/30">
             <CardContent className="p-5">
               <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><RefreshCw className="h-3.5 w-3.5 text-primary" /> Sync from the CLI</div>
-              <p className="text-xs leading-relaxed text-muted-foreground">Initialize a working copy, then pull and push with conflict detection.</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">Pull and push with conflict detection.</p>
               <pre className="mt-3 overflow-x-auto rounded-md border bg-[#0b0b0e] p-3 font-mono text-[11.5px] leading-relaxed text-neutral-300">
 {`nexora init --project ${project.slug}
 nexora pull

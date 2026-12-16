@@ -36,7 +36,11 @@ public class EnvelopeCryptoServiceImpl implements EnvelopeCryptoService {
         @Override
         public EncryptedPayload encrypt(UUID organizationId, String purpose, String logicalKey, String plaintext) {
         DekRef dek = keyManagement.getOrCreateActiveDek(organizationId);
-        return encryptWithDek(dek, purpose, logicalKey, plaintext);
+        try {
+            return encryptWithDek(dek, purpose, logicalKey, plaintext);
+        } finally {
+            Arrays.fill(dek.key(), (byte) 0);
+        }
     }
 
     @Override
@@ -66,10 +70,14 @@ public class EnvelopeCryptoServiceImpl implements EnvelopeCryptoService {
             throw new CryptoException("Encrypted payload is incomplete");
         }
         DekRef dek = keyManagement.getDek(keyId);
-        if (!dek.organizationId().equals(organizationId)) {
-            throw new CryptoException("Encryption key does not belong to the expected organization");
+        try {
+            if (!dek.organizationId().equals(organizationId)) {
+                throw new CryptoException("Encryption key does not belong to the expected organization");
+            }
+            return decryptWithDek(dek, purpose, logicalKey, ciphertext, nonce);
+        } finally {
+            Arrays.fill(dek.key(), (byte) 0);
         }
-        return decryptWithDek(dek, purpose, logicalKey, ciphertext, nonce);
     }
 
     @Override

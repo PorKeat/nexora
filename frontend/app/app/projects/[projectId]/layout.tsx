@@ -85,7 +85,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
               {project.status === "ARCHIVED" ? <Badge variant="warning"><Archive /> Archived</Badge> : <Badge variant="success">Active</Badge>}
               <ProjectRoleBadge role={project.projectRole} />
             </div>
-            <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{project.description || "No description provided for this project."}</p>
+            {project.description ? <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{project.description}</p> : null}
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {project.capabilities.canCreateEnvironment ? (

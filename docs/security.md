@@ -57,7 +57,7 @@ External KEK (env / secret file, active id + optional old ids)
 2. **KEK rotation (operator)** — hot keyring swap:
    - Provision a new key id, add it to `NEXORA_MASTER_KEYS` while retaining old ids, set `NEXORA_ACTIVE_MASTER_KEY_ID` to the new id, and restart.
    - New DEKs wrap under the new KEK. Existing DEKs remain unwrappable via old ids in the keyring.
-   - Call `POST /api/v1/organizations/{id}/security/rewrap-deks` for each org to re-wrap all DEKs under the active KEK and re-encrypt any user MFA secrets still wrapped by older KEKs. Data ciphertext is not touched.
+   - Call `POST /api/v1/organizations/{id}/security/rewrap-deks` for each org to re-wrap all of its DEKs under the active KEK and re-encrypt MFA secrets of that organization's members still wrapped by older KEKs. Data ciphertext is not touched.
    - Verify every `data_encryption_keys.kek_key_id` equals the new id, then remove the old key id from the keyring and restart.
 3. On KEK compromise, rotate the KEK, re-wrap DEKs, and rotate DEKs for every org (which re-encrypts all data); rotate downstream credentials stored in Nexora as well because they were exposed to the compromised runtime.
 
@@ -111,7 +111,7 @@ External KEK (env / secret file, active id + optional old ids)
 - **IDOR / broken object authorization**: every service resolves organization, project, and environment relationships server-side and checks effective capabilities. Cross-tenant or inaccessible resources return 404. Token bindings and scopes are checked in addition to current owner permissions.
 - **Mass assignment**: explicit request records with validation; entities are never bound directly from JSON.
 - **Input validation**: Jakarta Bean Validation + domain validation (emails, slugs, variable keys `^[A-Za-z_][A-Za-z0-9_]*$`, value limits, JSON/URL/number/boolean formats, env file size/format, webhook URLs, tag limits). Frontend mirrors validation with Zod for UX only.
-- **Rate limiting**: in-memory token buckets keyed by client IP (auth endpoints) and authenticated principal (general/sync). Defaults documented in configuration. Bounded map evicts idle buckets. Single-instance scope is documented; a distributed limiter is an optional adapter.
+- **Rate limiting**: in-memory token buckets keyed by client IP (auth endpoints) and authenticated principal (general/sync). Defaults documented in configuration. Bounded map evicts idle buckets. Single-instance scope is documented; a distributed limiter is an optional adapter. The Next.js API proxy strips client-supplied `X-Forwarded-For` / `X-Real-IP` unless `NEXORA_TRUST_PROXY_HEADERS=true` (only behind an ingress that overwrites them); the backend trusts only the nearest internal proxy entry, so direct clients cannot spoof their address.
 - **Security headers**: backend sets `Cache-Control: no-store` on API responses, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and HSTS when TLS-enabled/cookie-secure. Next.js sets frame/content security headers on pages.
 - **CORS**: disabled for the default same-origin proxy architecture; an explicit allowlist exists for direct development access.
 - **Error handling**: consistent JSON envelope with error code, safe message, request id. Stack traces only in server logs. Database errors, key errors, and parser details are never returned raw. Values are never included in exception messages.
@@ -129,7 +129,7 @@ External KEK (env / secret file, active id + optional old ids)
 | `POST /api/v1/auth/forgot-password`, `/auth/reset-password` | 10 requests / 15 min per IP |
 | Sync `plan`/`apply` | 120 requests / minute per principal |
 | Other authenticated API mutations | 240 requests / minute per principal |
-| General API reads | 600 requests / minute per principal (defensive ceiling) |
+| General API reads | 1200 requests / minute per principal (defensive ceiling) |
 
 All limits are configurable (`nexora.rate-limit.*`). Exceeding a limit returns `429` with `Retry-After`.
 
@@ -142,9 +142,9 @@ All limits are configurable (`nexora.rate-limit.*`). Exceeding a limit returns `
 ## 7. Security checklist for operators
 
 - [ ] `NEXORA_MASTER_KEY(S)` is provisioned from a secret manager with 32 random bytes; not in compose files, Dockerfiles, images, CI logs, or Git.
-- [ ] Backend is not exposed directly to the public internet; TLS-terminating proxy/ingress fronts the dashboard and API; HSTS enabled.
+- [ ] Backend is not exposed directly to the public internet (Compose binds backend/Postgres ports to `127.0.0.1` by default); TLS-terminating proxy/ingress fronts the dashboard and API; HSTS enabled.
 - [ ] PostgreSQL uses TLS with certificate verification and a least-privilege database role.
-- [ ] Production `NEXORA_COOKIE_SECURE=true`, `NEXORA_EXPOSE_RESET_TOKEN=false`, `NEXORA_WEBHOOKS_ALLOW_HTTP=false`, `NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS=false`.
+- [ ] Production `NEXORA_COOKIE_SECURE=true`, `NEXORA_EXPOSE_RESET_TOKEN=false`, `NEXORA_WEBHOOKS_ALLOW_HTTP=false`, `NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS=false`; `NEXORA_TRUST_PROXY_HEADERS=true` only if the ingress overwrites forwarding headers.
 - [ ] Database backups and KEK backups are stored separately, encrypted, access-controlled, and restore-tested.
 - [ ] At least two organization owners; MFA enabled for administrators; production environments set to `RESTRICTED` with `ADMINS` or `EXPLICIT` reveal policy.
 - [ ] CI tokens are environment-bound, `sync:read` only unless writes are genuinely required, and expire within 90 days.

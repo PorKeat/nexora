@@ -82,7 +82,7 @@ openssl rand -base64 32     # NEXORA_MASTER_KEY (exactly 32 bytes, base64)
 openssl rand -base64 24     # POSTGRES_PASSWORD
 chmod 600 .env
 
-# Local evaluation defaults (see .env.example):
+# .env.example defaults are production-safe. For local evaluation you may opt in:
 #   NEXORA_COOKIE_SECURE=false
 #   NEXORA_APP_URL=http://localhost:3000
 #   FRONTEND_PORT=3000
@@ -98,7 +98,7 @@ docker compose ps
 curl -fsS http://localhost:8080/actuator/health/readiness
 ```
 
-Open **http://localhost:3000** (or your `FRONTEND_PORT`), click **Create an account**, and create your organization. The first user becomes its `OWNER`. There is no default admin account or password.
+Compose binds the backend and PostgreSQL ports to `127.0.0.1` so only the dashboard is reachable from other machines; use the dashboard origin for CLI/API traffic. Open **http://localhost:3000** (or your `FRONTEND_PORT`), click **Create an account**, and create your organization. The first user becomes its `OWNER`. There is no default admin account or password.
 
 ### Google and GitHub sign-in (optional)
 

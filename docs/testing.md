@@ -5,14 +5,14 @@
 | Layer | Command | Scope | Result (last local run) |
 |---|---|---|---|
 | Backend unit | `cd backend && ./gradlew test` | Dotenv parser/formatter rules, validation, master keyring loading/rotation id semantics, rate-limit filter | 10 tests, pass |
-| Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation | 7 end-to-end flows, pass (~14 s) |
+| Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation | 10 end-to-end flows, pass (~25 s) |
 | OAuth integration | same (`OAuthIntegrationTest`, local mock Google/GitHub HTTP provider) | Provider discovery, Google PKCE + state cookie, account creation/reuse/linking, GitHub verified-email fallback, state tamper/error redirects, social-only local-auth blocking | 6 tests, pass |
 | Frontend static | `cd frontend && npm run lint && npm run typecheck && npm run build` | ESLint (next/core-web-vitals + TS), TypeScript 5.9 strict (`noUncheckedIndexedAccess`, no `any` in app code), production Next.js build of every route | pass, all routes built (8 public pages prerendered; `/` and all `/app/**` routes dynamic) |
 | CLI | `cd cli && go vet ./... && go test ./... -count=1` | 109 tests across `api`, `config`, `env`, `diff`, `sync`, `cli` packages using in-memory HTTP fakes and `httptest` servers | pass |
 | CLI cross-build | `cd cli && make cross` | Static `CGO_ENABLED=0` builds for linux/darwin/windows × amd64/arm64 | pass |
 | CI workflow | `.github/workflows/ci.yml` | Runs all of the above + Compose config validation + `kubectl kustomize deploy/k8s` | defined |
 
-Total backend tests: **25** (10 unit + 9 integration + 6 OAuth integration). No test relies on a live external service other than Docker for Testcontainers; OAuth tests use a local mock Google/GitHub HTTP provider. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
+Total backend tests: **26** (10 unit + 10 integration + 6 OAuth integration). No test relies on a live external service other than Docker for Testcontainers; OAuth tests use a local mock Google/GitHub HTTP provider. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
 
 ### Backend integration flows (`NexoraIntegrationTest`)
 
@@ -25,6 +25,7 @@ Total backend tests: **25** (10 unit + 9 integration + 6 OAuth integration). No 
 6. **`mfaTotpRecoveryAndCliLogin`** — TOTP setup secret/QR URI, invalid confirm rejected, real TOTP confirm, recovery codes generated once, login MFA_REQUIRED/INVALID_MFA_CODE paths, TOTP login, recovery-code single use, CLI login MFA enforcement, disable MFA with password + factor, session listing & revoke-others.
 7. **`dekRotationRewrapsAndKeepsSecretsReadable`** — security overview counts and no key material, non-admin blocked, DEK rotation re-encrypts live secrets + snapshots, ciphertext changed, old DEK retired, all references moved to new DEK, reveal still works after rotation, rollback restores snapshot after rotation and re-encrypts with the new DEK, idempotent KEK re-wrap counts, key history two DEKs.
 8. **`signedWebhookDeliveryNeverLeaksSecrets`** — signing secret returned once + stored encrypted, `environment.updated` delivery with HMAC-SHA256 signature match, payload excludes values, `secret.revealed` delivery without value, `webhook.test`, delivery history SUCCESS/response 200, cross-org webhook management blocked, disable + delete.
+9. **`mfaKekRewrapQueryIsScopedToOrganization`** — legacy-KEK MFA rewrap candidates are limited to members of the organization being re-wrapped; another organization's user is never returned.
 
 ### CLI test coverage (109 tests)
 
@@ -50,6 +51,7 @@ During development, a Playwright script drove the real dashboard at `1440×960` 
 - Personal settings: profile, password form validation, MFA setup dialog with QR code, active sessions list.
 - Light/dark theme toggle persisted; mobile-width layout (in-app browser) checked on the secrets overview, projects, project overview, environment variables, and login.
 - No console errors in authenticated flows; unauthenticated public pages log one expected `401` from the `/auth/me` session probe.
+- Whole-UI pass against the production containers (1440×950 light/dark plus 390×844 mobile): all 18 authenticated pages had zero visible native selects/date inputs, all forms used `noValidate`, no horizontal page overflow, and no console errors; custom Radix Select, team invite dialog, token dialog input sizing, secret masking + reveal, and trimmed copy were verified. Sending spoofed `X-Forwarded-For` / `X-Real-IP` headers through the Next.js proxy was ignored and the audit log recorded only the proxy address.
 
 **Production containers:** the full Docker Compose stack (`postgres:17-alpine`, backend image on the `prod` profile with ECS JSON logs, dashboard standalone image served on port 3100) was built and started, all three health checks reached `healthy`, and a Playwright run against the production containers verified: root login redirect, login, direct `/app` reload, creating a project and environment variable, and revealing the secret after re-reading it from PostgreSQL. This run also caught and fixed a real production-only issue: using `/app` as the frontend Docker `WORKDIR` triggered a Next.js/webpack module-ID collision between `app/layout.tsx` and `app/app/layout.tsx` (SSR rendered the dashboard shell for every route). The runtime workdir is now `/web`; additionally, auth/theme hooks fall back safely during SSR and all `/app` routes are dynamic (`force-dynamic`) so authenticated shells are never statically prerendered.
 
@@ -71,7 +73,7 @@ Screenshots captured from these runs are in `docs/screenshots/`. Browser automat
 | Webhook signatures and no-values payload | Flow 7 HMAC recomputation and payload assertions |
 | Dek re-encryption correctness | Flow 6 (live + snapshots + rollback + retired status + zero stale references) |
 | KEK never returned/logged | Crypto tests + DTO inspection; logs checked manually (only ids) |
-| Rate limiting | `RateLimitFilterTest` (auth window, Retry-After, 429 envelope, per-IP isolation) |
+| Rate limiting | `RateLimitFilterTest` (auth window, Retry-After, 429 envelope, per-IP isolation, spoofed `X-Forwarded-For` leftmost entries ignored and public peers cannot spoof) |
 | Input validation | Flows 3/4 (key regex, formats, duplicates, limits); Bean Validation |
 | Sync conflict prevention | Flow 4 (stale base → 409, both writers serialized via row lock) |
 | Pull doesn't leak values on 304 or without permission | Flow 4, ETag tests; CLI tests |

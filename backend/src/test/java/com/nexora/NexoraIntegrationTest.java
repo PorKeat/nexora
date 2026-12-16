@@ -2,6 +2,8 @@ package com.nexora;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.nexora.auth.entity.User;
+import com.nexora.auth.repository.UserRepository;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -98,6 +100,9 @@ class NexoraIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    UserRepository userRepository;
 
     private record UserSession(String sessionToken, String csrf, UUID userId, UUID orgId, String email, String name, String password) {
     }
@@ -913,6 +918,25 @@ class NexoraIntegrationTest {
         JsonNode overviewAfter = json(apiGet(owner, "/api/v1/organizations/" + owner.orgId() + "/security", 200));
         assertEquals(newKeyId.toString(), overviewAfter.path("activeDek").path("id").asText());
         assertEquals(2, overviewAfter.path("deks").size());
+    }
+
+    @Test
+    void mfaKekRewrapQueryIsScopedToOrganization() throws Exception {
+        UserSession first = register("Scoped MFA One", uniqueEmail("mfa-scope-one"), "Scope Org One " + COUNTER.get(), "Nexora!ScopeOne2026");
+        UserSession second = register("Scoped MFA Two", uniqueEmail("mfa-scope-two"), "Scope Org Two " + COUNTER.get(), "Nexora!ScopeTwo2026");
+        jdbc.update("""
+                update users set mfa_pending_ciphertext = decode('01', 'hex'), mfa_pending_nonce = decode('02', 'hex'),
+                    mfa_pending_kek_id = 'mk-legacy', mfa_pending_created_at = now()
+                where id in (?, ?)
+                """, first.userId(), second.userId());
+
+        var firstCandidates = userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(first.orgId(), "mk-test-1");
+        assertTrue(firstCandidates.stream().anyMatch((User u) -> u.getId().equals(first.userId())));
+        assertFalse(firstCandidates.stream().anyMatch((User u) -> u.getId().equals(second.userId())));
+
+        var secondCandidates = userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(second.orgId(), "mk-test-1");
+        assertTrue(secondCandidates.stream().anyMatch((User u) -> u.getId().equals(second.userId())));
+        assertFalse(secondCandidates.stream().anyMatch((User u) -> u.getId().equals(first.userId())));
     }
 
     @Test

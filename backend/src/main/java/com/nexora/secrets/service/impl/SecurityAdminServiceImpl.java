@@ -142,41 +142,60 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
             int liveCount = 0;
             int snapshotCount = 0;
             int webhookCount = 0;
-            if (oldDek != null) {
-                List<EnvironmentVariable> liveSecrets = variableRepository.findSecretVariablesByOrganization(organizationId);
-                for (EnvironmentVariable variable : liveSecrets) {
-                    String plain = crypto.decryptWithDek(oldDek, "variable", variable.getKey(),
-                            variable.getSecretCiphertext(), variable.getSecretNonce());
-                    EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "variable", variable.getKey(), plain);
-                    variable.setSecretCiphertext(encrypted.ciphertext());
-                    variable.setSecretNonce(encrypted.nonce());
-                    variable.setSecretKeyId(encrypted.keyId());
-                    liveCount++;
+            UUID previousDekId = oldActive == null ? null : oldActive.getId();
+            // Re-encrypt every row not already under the new active DEK. Besides normal rotation,
+            // this repairs any row left under an older retired DEK by a concurrent write.
+            List<EnvironmentVariable> liveSecrets = variableRepository.findSecretVariablesByOrganization(organizationId);
+            for (EnvironmentVariable variable : liveSecrets) {
+                if (newEntity.getId().equals(variable.getSecretKeyId())) {
+                    continue;
                 }
+                DekRef rowDek = dekFor(variable.getSecretKeyId(), previousDekId, oldDek);
+                String plain = crypto.decryptWithDek(rowDek, "variable", variable.getKey(),
+                        variable.getSecretCiphertext(), variable.getSecretNonce());
+                EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "variable", variable.getKey(), plain);
+                variable.setSecretCiphertext(encrypted.ciphertext());
+                variable.setSecretNonce(encrypted.nonce());
+                variable.setSecretKeyId(encrypted.keyId());
+                liveCount++;
+            }
+            if (liveCount > 0) {
                 variableRepository.saveAll(liveSecrets);
+            }
 
-                List<EnvironmentVersionVariable> snapshots = snapshotRepository.findSecretSnapshotsByOrganization(organizationId);
-                for (EnvironmentVersionVariable snapshot : snapshots) {
-                    String plain = crypto.decryptWithDek(oldDek, "variable", snapshot.getKey(),
-                            snapshot.getSecretCiphertext(), snapshot.getSecretNonce());
-                    EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "variable", snapshot.getKey(), plain);
-                    snapshot.setSecretCiphertext(encrypted.ciphertext());
-                    snapshot.setSecretNonce(encrypted.nonce());
-                    snapshot.setSecretKeyId(encrypted.keyId());
-                    snapshotCount++;
+            List<EnvironmentVersionVariable> snapshots = snapshotRepository.findSecretSnapshotsByOrganization(organizationId);
+            for (EnvironmentVersionVariable snapshot : snapshots) {
+                if (newEntity.getId().equals(snapshot.getSecretKeyId())) {
+                    continue;
                 }
+                DekRef rowDek = dekFor(snapshot.getSecretKeyId(), previousDekId, oldDek);
+                String plain = crypto.decryptWithDek(rowDek, "variable", snapshot.getKey(),
+                        snapshot.getSecretCiphertext(), snapshot.getSecretNonce());
+                EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "variable", snapshot.getKey(), plain);
+                snapshot.setSecretCiphertext(encrypted.ciphertext());
+                snapshot.setSecretNonce(encrypted.nonce());
+                snapshot.setSecretKeyId(encrypted.keyId());
+                snapshotCount++;
+            }
+            if (snapshotCount > 0) {
                 snapshotRepository.saveAll(snapshots);
+            }
 
-                List<Webhook> webhooks = webhookRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId);
-                for (Webhook webhook : webhooks) {
-                    String plain = crypto.decryptWithDek(oldDek, "webhook-secret", webhook.getId().toString(),
-                            webhook.getSigningSecretCiphertext(), webhook.getSigningSecretNonce());
-                    EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "webhook-secret", webhook.getId().toString(), plain);
-                    webhook.setSigningSecretCiphertext(encrypted.ciphertext());
-                    webhook.setSigningSecretNonce(encrypted.nonce());
-                    webhook.setSigningSecretKeyId(encrypted.keyId());
-                    webhookCount++;
+            List<Webhook> webhooks = webhookRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId);
+            for (Webhook webhook : webhooks) {
+                if (newEntity.getId().equals(webhook.getSigningSecretKeyId())) {
+                    continue;
                 }
+                DekRef rowDek = dekFor(webhook.getSigningSecretKeyId(), previousDekId, oldDek);
+                String plain = crypto.decryptWithDek(rowDek, "webhook-secret", webhook.getId().toString(),
+                        webhook.getSigningSecretCiphertext(), webhook.getSigningSecretNonce());
+                EncryptedPayload encrypted = crypto.encryptWithDek(newDek, "webhook-secret", webhook.getId().toString(), plain);
+                webhook.setSigningSecretCiphertext(encrypted.ciphertext());
+                webhook.setSigningSecretNonce(encrypted.nonce());
+                webhook.setSigningSecretKeyId(encrypted.keyId());
+                webhookCount++;
+            }
+            if (webhookCount > 0) {
                 webhookRepository.saveAll(webhooks);
             }
             variableRepository.flush();
@@ -237,9 +256,9 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         }
         dekRepository.flush();
         // MFA secrets are encrypted directly with the KEK (they are not organization-scoped),
-        // so move any remaining ones under the active KEK as part of the same keyring rotation.
+        // so move members' remaining ones under the active KEK during keyring rotation.
         int mfaRewrapped = 0;
-        for (User user : userRepository.findUsersWithMfaWrappedByOtherKeks(activeKekId)) {
+        for (User user : userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(organizationId, activeKekId)) {
             String aad = "nexora:mfa:" + user.getId();
             if (user.getMfaKekId() != null && !activeKekId.equals(user.getMfaKekId())) {
                 String plain = crypto.decryptWithKek(aad, user.getMfaSecretCiphertext(), user.getMfaSecretNonce(), user.getMfaKekId());
@@ -269,6 +288,13 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         auditService.record(actor, organizationId, null, null, "KEK_REWRAPPED", "organization", organizationId, meta);
         evictCacheAfterCompletion(organizationId);
         return new KekRewrapResult(organizationId, activeKekId, keys.size(), rewrapped, already, mfaRewrapped);
+    }
+
+    private DekRef dekFor(UUID rowKeyId, UUID previousDekId, DekRef oldDek) {
+        if (oldDek != null && previousDekId != null && previousDekId.equals(rowKeyId)) {
+            return oldDek;
+        }
+        return keyManagementService.getDek(rowKeyId);
     }
 
     private void evictCacheAfterCompletion(UUID organizationId) {

@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { apiFetch, errorMessage } from "@/lib/api";
-import { AUDIT_ACTIONS, auditMeta } from "@/lib/audit";
+import { auditMeta } from "@/lib/audit";
 import type { AuditLog } from "@/types/api";
 
 export default function ProjectActivityPage() {
@@ -37,7 +37,7 @@ export default function ProjectActivityPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Project activity</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">The latest 50 configuration, secret, access, and membership events for this project.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Latest 50 events.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
           <RefreshCw className={query.isFetching ? "animate-spin" : ""} /> Refresh
@@ -64,7 +64,7 @@ export default function ProjectActivityPage() {
               className="border-0"
               icon={<ScrollText className="h-5 w-5" />}
               title={items.length === 0 ? "No activity yet" : "No events match your filter"}
-              description={items.length === 0 ? "Activity appears as soon as variables are changed, secrets revealed, or the CLI syncs." : "Try a different actor, action, or variable name."}
+              description={items.length === 0 ? "Activity will appear here." : "Try a different filter."}
               action={items.length > 0 ? <Button variant="outline" size="sm" onClick={() => setSearch("")}>Clear filter</Button> : undefined}
             />
           ) : (
@@ -77,7 +77,7 @@ export default function ProjectActivityPage() {
         </CardContent>
       </Card>
       <p className="text-[11px] text-muted-foreground">
-        Available actions: {AUDIT_ACTIONS.length} event types. Audit entries never include secret values, tokens, or key material.
+        Audit entries never include secret values or key material.
       </p>
     </div>
   );

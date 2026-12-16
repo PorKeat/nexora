@@ -44,9 +44,13 @@ public final class RequestMeta {
         if (remote != null && ClientIps.isInternalAddress(remote)) {
             String forwarded = request.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {
-                String first = forwarded.split(",")[0].trim();
-                if (ClientIps.isLiteralIp(first)) {
-                    return first;
+                // The nearest trusted proxy appends the real client address at the end of the chain.
+                String[] chain = forwarded.split(",");
+                for (int i = chain.length - 1; i >= 0; i--) {
+                    String candidate = chain[i].trim();
+                    if (ClientIps.isLiteralIp(candidate)) {
+                        return candidate;
+                    }
                 }
             }
         }

@@ -108,7 +108,7 @@ export default function DashboardOverviewPage() {
     <div>
       <PageHeader
         title="Secrets Overview"
-        description="Inspect configuration and secrets across every environment. Use the Nexora CLI to sync local .env files and CI pipelines."
+        description="Secrets and config across every environment."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
@@ -155,7 +155,7 @@ export default function DashboardOverviewPage() {
         <EmptyState
           icon={<FolderKanban className="h-4 w-4" />}
           title="Create your first project"
-          description="Projects group environments and variables. Create a project, then add environments and invite your team."
+          description="Projects group environments and variables. Create a project to get started."
           action={
             <CreateProjectDialog
               trigger={
@@ -177,7 +177,7 @@ export default function DashboardOverviewPage() {
           <EmptyState
             icon={<KeyRound className="h-4 w-4" />}
             title="No environments available"
-            description="You do not have access to an environment in this organization yet. Ask a project admin to add you."
+            description="No environments in this organization yet. Create one from a project."
           />
         )
       ) : allColumnsFailed ? (
@@ -235,7 +235,7 @@ export default function DashboardOverviewPage() {
                         </div>
                         <h2 className="text-sm font-semibold">No variables yet</h2>
                         <p className="mx-auto mt-1 max-w-md text-[13px] text-muted-foreground">
-                          Add variables to an environment, import an existing .env file, or push from the CLI.
+                          Add variables to an environment, import a .env file, or push with the CLI.
                         </p>
                         <Button asChild size="sm" variant="outline" className="mt-4">
                           <Link href={`/app/projects/${environments[0]!.projectId}/environments/${environments[0]!.env.id}`}>

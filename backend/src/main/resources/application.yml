@@ -61,7 +61,7 @@ nexora:
     csrf-name: nexora_csrf
   auth:
     local-enabled: ${NEXORA_AUTH_LOCAL_ENABLED:true}
-    expose-reset-token: ${NEXORA_EXPOSE_RESET_TOKEN:true}
+    expose-reset-token: ${NEXORA_EXPOSE_RESET_TOKEN:false}
     reset-token-ttl-minutes: 30
     invitation-ttl-hours: 168
     cli-token-ttl-days: 30
@@ -95,8 +95,8 @@ nexora:
     max-projects-per-org: 100
     max-environments-listed: 200
   webhooks:
-    allow-http: ${NEXORA_WEBHOOKS_ALLOW_HTTP:true}
-    allow-private-targets: ${NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS:true}
+    allow-http: ${NEXORA_WEBHOOKS_ALLOW_HTTP:false}
+    allow-private-targets: ${NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS:false}
     timeout-seconds: 8
   rate-limit:
     enabled: true

@@ -65,7 +65,7 @@ export default function AuditLogsPage() {
     <div>
       <PageHeader
         title="Audit Logs"
-        description="An append-only record of configuration changes, secret accesses, synchronization, and administrative actions. Values, tokens, and key material are never recorded."
+        description="Organization activity. Secret values are never recorded."
         actions={
           <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
             <RefreshCw className={query.isFetching ? "animate-spin" : ""} /> Refresh
@@ -105,7 +105,7 @@ export default function AuditLogsPage() {
               className="border-0"
               icon={<ScrollText className="h-5 w-5" />}
               title="No audit events match"
-              description={action || projectId ? "Try clearing the event type or project filters." : "Configuration changes, reveals, and administrative actions will appear here."}
+              description={action || projectId ? "Try different filters." : "Activity will appear here."}
               action={action || projectId ? <Button variant="outline" size="sm" onClick={() => { setAction(""); setProjectId(""); setPage(0); }}>Clear filters</Button> : undefined}
             />
           ) : (

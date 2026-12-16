@@ -100,7 +100,7 @@ export function DateTimePicker({
           id={id}
           disabled={disabled}
           className={cn(
-            "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1 text-left text-[13px] text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1 text-left text-[13px] text-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] transition-[border-color,box-shadow,background-color] duration-150 hover:border-border focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:border-border/70 disabled:bg-muted/40 disabled:opacity-65",
             !date && "text-muted-foreground",
           )}
         >

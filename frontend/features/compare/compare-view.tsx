@@ -117,7 +117,7 @@ export function EnvironmentCompareView() {
       <EmptyState
         icon={<GitCompareArrows className="h-5 w-5" />}
         title="You need access to at least two environments"
-        description="Environment comparison works across any two environments you can read. Ask a project admin for access to another environment, or create one."
+        description="Choose two environments you can access."
         action={<Button asChild variant="outline"><Link href={`/app/projects/${projectId}`}>Back to project</Link></Button>}
       />
     );
@@ -140,7 +140,7 @@ export function EnvironmentCompareView() {
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Compare environments</h2>
           <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            See changed values, missing variables, and extras between two environments. Secret values are compared on the server and never returned here.
+            See changed, missing, and extra variables between two environments. Secrets stay masked.
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -197,7 +197,7 @@ export function EnvironmentCompareView() {
       ) : compareQuery.isError ? (
         <ErrorState title="Comparison failed" message={errorMessage(compareQuery.error)} onRetry={() => void compareQuery.refetch()} />
       ) : !data ? (
-        <EmptyState icon={<GitCompareArrows className="h-5 w-5" />} title="Select two different environments" description="Choose a base and target environment to compare their variables." />
+        <EmptyState icon={<GitCompareArrows className="h-5 w-5" />} title="Select two different environments" description="Choose two environments to compare." />
       ) : (
         <>
           <div className="grid grid-cols-2 divide-y rounded-lg border bg-card sm:grid-cols-5 sm:divide-x sm:divide-y-0">
@@ -221,7 +221,7 @@ export function EnvironmentCompareView() {
             <div className="flex items-start gap-2.5 rounded-lg border border-warning/25 bg-warning/[0.07] px-4 py-3 text-xs leading-relaxed">
               <GitCompareArrows className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
               <span>
-                <span className="font-medium">{data.summary.missing} variable{data.summary.missing === 1 ? "" : "s"}</span> exist in only one environment. Use <span className="font-medium">Copy base → target</span> to bring the target in line, or review the key list below.
+                <span className="font-medium">{data.summary.missing} variable{data.summary.missing === 1 ? "" : "s"}</span> exist in only one environment. Use <span className="font-medium">Copy base → target</span> to sync them.
               </span>
             </div>
           ) : null}
@@ -297,7 +297,7 @@ export function EnvironmentCompareView() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-[11px] text-muted-foreground">
                 <span>Base v{data.base.version} · target v{data.target.version}</span>
-                <span>Secret values are compared server-side and never returned</span>
+                <span>Secrets compared server-side</span>
               </div>
             </CardContent>
           </Card>

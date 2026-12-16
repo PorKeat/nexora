@@ -38,10 +38,7 @@ export default function ProjectAccessPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Environment access policies</h2>
-          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
-            Each environment is independent. <span className="font-medium text-foreground">Open</span> environments are readable by every project member.{" "}
-            <span className="font-medium text-foreground">Restricted</span> environments require an explicit grant (project admins always have access). Reveal policies decide who may decrypt secret values.
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Open: all project members. Restricted: explicit grants only.</p>
         </div>
         <Badge variant="neutral" className="w-fit shrink-0"><ShieldCheck /> Project admins have full access</Badge>
       </div>
@@ -53,7 +50,7 @@ export default function ProjectAccessPage() {
       ) : query.isError ? (
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       ) : !projectAccess || projectAccess.environments.length === 0 ? (
-        <EmptyState icon={<Lock className="h-5 w-5" />} title="No environments to configure" description="Create an environment first, then define its access policy here." />
+        <EmptyState icon={<Lock className="h-5 w-5" />} title="No environments to configure" description="Create an environment first." />
       ) : (
         <div className="space-y-3">
           {project.environments.map((env) => {
@@ -84,7 +81,8 @@ export default function ProjectAccessPage() {
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
                           {!envAccess || envAccess.grants.length === 0 ? (
                             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <Users className="h-3.5 w-3.5" /> No explicit grants. {env.accessMode === "RESTRICTED" ? "Only project admins can access." : "All project members can read."}
+                              {env.accessMode === "RESTRICTED" ? <Lock className="h-3.5 w-3.5" /> : <Users className="h-3.5 w-3.5" />}
+                              {env.accessMode === "RESTRICTED" ? "Project admins only" : "Open to project members"}
                             </span>
                           ) : (
                             envAccess.grants.map((grant) => (

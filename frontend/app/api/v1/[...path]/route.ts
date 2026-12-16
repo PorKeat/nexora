@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -26,9 +27,19 @@ const FORWARD_REQUEST_HEADERS = [
   "user-agent",
   "x-csrf-token",
   "x-request-id",
-  "x-forwarded-for",
-  "x-real-ip",
 ];
+
+// Only trust proxy headers when an ingress is guaranteed to overwrite them.
+// Directly exposed deployments never accept client-supplied forwarding headers.
+function trustedClientIp(request: NextRequest): string | null {
+  if (process.env.TRUST_PROXY_HEADERS !== "true") return null;
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp && isIP(realIp)) return realIp;
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (!forwarded) return null;
+  const candidates = forwarded.split(",").map((value) => value.trim()).filter((value) => isIP(value) !== 0);
+  return candidates.at(-1) ?? null;
+}
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -40,6 +51,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  const clientIp = trustedClientIp(request);
+  if (clientIp) headers.set("x-forwarded-for", clientIp);
   const method = request.method.toUpperCase();
   const hasBody = !["GET", "HEAD"].includes(method);
   let body: ArrayBuffer | undefined;

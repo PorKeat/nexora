@@ -112,9 +112,9 @@ For local non-Docker dev set `NEXORA_APP_URL=http://localhost:<your-frontend-por
 | `NEXORA_GOOGLE_CLIENT_ID` / `NEXORA_GOOGLE_CLIENT_SECRET` | — | Google OAuth web client. Authorized redirect URI: `${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/google`. Enables **Continue with Google** when both are set. |
 | `NEXORA_GITHUB_CLIENT_ID` / `NEXORA_GITHUB_CLIENT_SECRET` | — | GitHub OAuth App. Authorization callback URL: `${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/github`. Requests `read:user user:email` and requires a verified email. |
 | `NEXORA_COOKIE_SECURE` | `false` | **`true` in production** (HTTPS only cookies + HSTS header). |
-| `NEXORA_EXPOSE_RESET_TOKEN` | `true` (base) / `false` (prod profile) | Must be `false` in production; reset links then rely on an email adapter (not included) or admin-assisted reset process. |
-| `NEXORA_WEBHOOKS_ALLOW_HTTP` | `true` (base) / `false` (prod profile) | `false` in production: HTTPS webhook endpoints only. |
-| `NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS` | `true` (base) / `false` (prod profile) | `false` in production: blocks loopback/private/link-local webhook targets (SSRF mitigation). |
+| `NEXORA_EXPOSE_RESET_TOKEN` | `false` | Keep `false` in production; set `true` only for local evaluation. Reset links then rely on an email adapter (not included) or admin-assisted reset process. |
+| `NEXORA_WEBHOOKS_ALLOW_HTTP` | `false` | Keep `false` in production: HTTPS webhook endpoints only. Set `true` only for local evaluation. |
+| `NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS` | `false` | Blocks loopback/private/link-local webhook targets (SSRF mitigation). Set `true` only for local evaluation. |
 | `NEXORA_METRICS_PUBLIC` | `false` | Only expose `/actuator/prometheus` on an internal metrics network if set `true`. |
 | `NEXORA_PORT` | `8080` | Backend HTTP port. |
 | `NEXORA_DB_POOL_SIZE`, `NEXORA_AUTH_*`, `NEXORA_CRYPTO_*`, `NEXORA_LIMITS_*`, `NEXORA_RATE_LIMIT_*` | see `application.yml` | Limits/rate limits/DEK cache TTL are configurable; defaults documented in `security.md` and `api.md`. |
@@ -126,6 +126,7 @@ For local non-Docker dev set `NEXORA_APP_URL=http://localhost:<your-frontend-por
 | Variable | Default | Notes |
 |---|---|---|
 | `BACKEND_URL` | `http://localhost:8080` | Read at runtime by the `/api/v1/[...path]` proxy route. In Compose/Kubernetes: `http://nexora-backend:8080`. |
+| `TRUST_PROXY_HEADERS` | `false` | Set `true` only when a trusted ingress overwrites `X-Forwarded-For` / `X-Real-IP`; otherwise the proxy strips client-supplied forwarding headers to prevent IP spoofing. Wired from `NEXORA_TRUST_PROXY_HEADERS` in Compose. |
 | `PORT` / `HOSTNAME` | `3000` / `0.0.0.0` (Docker image) | Next.js standalone server. |
 | `NODE_ENV` | `production` (image) | Do not run `next dev` in production. |
 
@@ -146,12 +147,13 @@ flowchart LR
     BE -.->|optional internal scrape| PROM[Prometheus]
 ```
 
-Only the frontend is exposed through the ingress. Cookies are first-party for the dashboard origin; the proxy forwards `Set-Cookie`, `Authorization`, `X-CSRF-Token`, `If-None-Match`, and `ETag` unchanged. The backend requires `NEXORA_COOKIE_SECURE=true` and TLS termination in front of the ingress. Never publish backend port 8080 directly to the internet; if you use Compose in production, remove or firewall the backend port mapping and route CLI traffic through the same dashboard origin (`/api/v1/*` is proxied).
+Only the frontend is exposed through the ingress. Cookies are first-party for the dashboard origin; the proxy forwards `Set-Cookie`, `Authorization`, `X-CSRF-Token`, `If-None-Match`, and `ETag` unchanged. The backend requires `NEXORA_COOKIE_SECURE=true` and TLS termination in front of the ingress. Compose binds the backend and PostgreSQL ports to `127.0.0.1` only; never publish backend port 8080 directly to the internet. Route CLI traffic through the same dashboard origin (`/api/v1/*` is proxied). When the ingress sets real client addresses, set `NEXORA_TRUST_PROXY_HEADERS=true` and ensure the ingress overwrites (or appends to) `X-Forwarded-For` with the verified client address.
 
 Recommended ingress controls:
 
 - TLS 1.2+ with automated certificate management; redirect HTTP → HTTPS; HSTS `max-age=31536000; includeSubDomains`.
 - Request body limit ~2 MB (import limit is 1 MiB; multipart max 1 MB), timeouts ≥30 s for imports/rotation.
+- Overwrite `X-Forwarded-For` with the client address at the ingress and set `NEXORA_TRUST_PROXY_HEADERS=true` on the frontend; never expose the frontend directly with that flag enabled.
 - Do not enable request/response body logging for `/api/v1/*` (bodies may contain secrets during create/rotate/push).
 - Restrict `/actuator/*` at the network layer; health probes can stay internal.
 - Keep `/api/v1/*` on the same origin as the dashboard; if you split origins, configure `NEXORA_APP_URL`, `NEXORA_CORS_ORIGINS`, and cookie domains deliberately.

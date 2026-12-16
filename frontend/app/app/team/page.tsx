@@ -88,8 +88,8 @@ function InviteDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>Invite team member</DialogTitle>
-          <DialogDescription>Create a one-time invite link for an email address.</DialogDescription>
+          <DialogTitle>Invite member</DialogTitle>
+          <DialogDescription>One-time link for an email address.</DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
@@ -103,21 +103,18 @@ function InviteDialog({
               value={role}
               onValueChange={(value) => setRole(value as OrgRole)}
               options={[
-                ...(canGrantOwner ? [{ value: "OWNER", label: "Owner — full control including billing-level access" }] : []),
-                { value: "ADMIN", label: "Admin — manage members, projects, security" },
-                { value: "DEVELOPER", label: "Developer — create projects and manage config" },
-                { value: "VIEWER", label: "Viewer — read-only project access" },
+                ...(canGrantOwner ? [{ value: "OWNER", label: "Owner" }] : []),
+                { value: "ADMIN", label: "Admin" },
+                { value: "DEVELOPER", label: "Developer" },
+                { value: "VIEWER", label: "Viewer" },
               ]}
             />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              {role === "OWNER" && "Full control, including owners and key rotation."}
-              {role === "ADMIN" && "Manage members, projects, security, and access."}
-              {role === "DEVELOPER" && "Create projects and manage configuration."}
-              {role === "VIEWER" && "Read-only access to open environments."}
+            <p className="text-[11px] text-muted-foreground">
+              {role === "OWNER" && "Full control, including key rotation."}
+              {role === "ADMIN" && "Manage members, projects, and security."}
+              {role === "DEVELOPER" && "Create projects and manage config."}
+              {role === "VIEWER" && "Read-only access."}
             </p>
-          </div>
-          <div className="rounded-md border bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            Invitations expire after 7 days. Add members to projects from each project&apos;s Members tab.
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -213,7 +210,7 @@ export default function TeamPage() {
     <div>
       <PageHeader
         title="Team"
-        description={`Manage members and roles for ${activeOrg.name}.`}
+        description={`Members and roles in ${activeOrg.name}.`}
         actions={canManage ? <Button size="sm" onClick={() => setInviteOpen(true)}><UserPlus /> Invite member</Button> : undefined}
       />
 
@@ -224,18 +221,18 @@ export default function TeamPage() {
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"><MailPlus className="h-4 w-4" /></span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold">Invitation link ready for {createdInvite.email}</h3>
+                  <h3 className="text-sm font-semibold">Invite link ready</h3>
                   <Badge variant="orange">{titleCase(createdInvite.role)}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Share this link securely. It expires {formatRelative(createdInvite.expiresAt)} and is shown once.
+                  {createdInvite.email} · shown once · expires {formatRelative(createdInvite.expiresAt)}
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                   <code className="min-w-0 flex-1 select-all break-all rounded-md border bg-background px-3 py-2 font-mono text-[11.5px]">{createdInvite.inviteUrl}</code>
                   <CopyButton value={createdInvite.inviteUrl} variant="default" size="default" label="Copy invite link" toastLabel="Invitation link copied" className="shrink-0" />
                 </div>
               </div>
-              <Button variant="ghost" size="icon-sm" onClick={() => setCreatedInvite(null)} aria-label="Dismiss invitation link">
+              <Button variant="ghost" size="icon-sm" onClick={() => setCreatedInvite(null)} aria-label="Dismiss invite link">
                 <X />
               </Button>
             </div>
@@ -346,7 +343,7 @@ export default function TeamPage() {
           <CardHeader className="flex-row items-start justify-between space-y-0">
             <div>
               <CardTitle>Pending invitations</CardTitle>
-              <CardDescription>Unaccepted invite links for {activeOrg.name}.</CardDescription>
+              <CardDescription>Unaccepted invites. Expire after 7 days.</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => setInviteOpen(true)}><MailPlus /> Invite</Button>
           </CardHeader>
@@ -356,7 +353,7 @@ export default function TeamPage() {
             ) : invitationsQuery.isError ? (
               <ErrorState message={errorMessage(invitationsQuery.error)} onRetry={() => void invitationsQuery.refetch()} />
             ) : !invitationsQuery.data || invitationsQuery.data.items.length === 0 ? (
-              <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No pending invitations. Invite teammates to collaborate on projects.</p>
+              <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No pending invitations.</p>
             ) : (
               <div className="divide-y">
                 {invitationsQuery.data.items.map((invite) => (
@@ -388,7 +385,7 @@ export default function TeamPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.name} from {activeOrg.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              They immediately lose access to every project and environment in this organization. Their project memberships, explicit environment grants, and service tokens bound to this organization are revoked. This cannot be undone, but you can invite them again later.
+              They lose access to every project and environment. Project memberships, environment grants, and org-bound tokens are revoked.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

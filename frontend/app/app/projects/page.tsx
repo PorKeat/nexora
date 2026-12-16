@@ -46,26 +46,30 @@ function ProjectCard({ project }: { project: ProjectSummary }) {
         </div>
       </div>
 
-      <p className="mt-4 line-clamp-2 min-h-[40px] text-[13px] leading-relaxed text-muted-foreground">
-        {project.description || "No description provided."}
-      </p>
+      {project.description ? (
+        <p className="mt-4 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
+          {project.description}
+        </p>
+      ) : null}
 
-      <div className="mt-5 grid grid-cols-4 gap-2 rounded-md border bg-background/60 p-2.5 text-center">
-        <div>
-          <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Layers className="h-3 w-3 text-muted-foreground" />{project.environmentCount}</div>
-          <div className="mt-0.5 text-[10px] text-muted-foreground">Envs</div>
-        </div>
-        <div>
-          <div className="text-sm font-semibold tabular-nums">{project.variableCount}</div>
-          <div className="mt-0.5 text-[10px] text-muted-foreground">Vars</div>
-        </div>
-        <div>
-          <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><KeyRound className="h-3 w-3 text-muted-foreground" />{project.secretCount}</div>
-          <div className="mt-0.5 text-[10px] text-muted-foreground">Secrets</div>
-        </div>
-        <div>
-          <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Users className="h-3 w-3 text-muted-foreground" />{project.memberCount}</div>
-          <div className="mt-0.5 text-[10px] text-muted-foreground">Members</div>
+      <div className="mt-auto pt-4">
+        <div className="grid grid-cols-4 gap-2 rounded-md border bg-background/60 p-2.5 text-center">
+          <div>
+            <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Layers className="h-3 w-3 text-muted-foreground" />{project.environmentCount}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">Envs</div>
+          </div>
+          <div>
+            <div className="text-sm font-semibold tabular-nums">{project.variableCount}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">Vars</div>
+          </div>
+          <div>
+            <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><KeyRound className="h-3 w-3 text-muted-foreground" />{project.secretCount}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">Secrets</div>
+          </div>
+          <div>
+            <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Users className="h-3 w-3 text-muted-foreground" />{project.memberCount}</div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">Members</div>
+          </div>
         </div>
       </div>
 
@@ -95,7 +99,7 @@ export default function ProjectsPage() {
     <div>
       <PageHeader
         title="Projects"
-        description="Every project holds its own environments, variables, versions, members, and access policies."
+        description="Environments, variables, and access for every project."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
@@ -150,14 +154,14 @@ export default function ProjectsPage() {
           <EmptyState
             icon={<Archive className="h-5 w-5" />}
             title={`No ${status.toLowerCase()} projects`}
-            description="Try a different filter, or create a new project."
+            description="Try another filter or create a new project."
             action={<Button variant="outline" onClick={() => { setStatus(""); setPage(0); }}>Show all projects</Button>}
           />
         ) : (
           <EmptyState
             icon={<FolderKanban className="h-5 w-5" />}
             title="No projects yet"
-            description={canCreate ? "Create a project to organize environment variables across environments." : "Ask an organization admin or developer to create a project, then add you as a member."}
+            description={canCreate ? "Create a project to start managing environment variables." : "Ask an admin or developer to add you to a project."}
             action={canCreate ? <CreateProjectDialog trigger={<Button><Plus /> Create project</Button>} /> : undefined}
           />
         )

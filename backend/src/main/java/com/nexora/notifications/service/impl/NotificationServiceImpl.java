@@ -103,7 +103,7 @@ public class NotificationServiceImpl implements NotificationService {
                 List.of(OrgRole.OWNER, OrgRole.ADMIN));
         String body = truncate("Webhook '" + webhookName + "' failed to deliver '" + event + "': " + errorSummary, 500);
         for (UUID userId : recipients) {
-            create(userId, organizationId, null, null, "WEBHOOK_DELIVERY_FAILED", "Webhook delivery failed", body, "/app/integrations");
+            create(userId, organizationId, null, null, "WEBHOOK_DELIVERY_FAILED", "Webhook delivery failed", body, "/app/audit");
         }
     }
 
