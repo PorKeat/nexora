@@ -24,7 +24,6 @@ import {
   RotateCw,
   Search,
   Settings2,
-  ShieldCheck,
   Trash2,
   TriangleAlert,
   Upload,
@@ -494,7 +493,6 @@ export default function EnvironmentVariablesPage() {
                   <>
                     <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })}><Plus /> Add variable</Button>
                     <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}><FileUp /> Import .env</Button>
-                    <Button asChild size="sm" variant="ghost"><Link href="/app/integrations"><ShieldCheck /> CLI setup</Link></Button>
                   </>
                 ) : undefined}
               />

@@ -44,7 +44,6 @@ During development, a Playwright script drove the real dashboard at `1440×960` 
 - Compare page: selectors, summary cards, copy base → target flow, compare result refreshed; missing-variable banner clears after copy.
 - History page: populated version list, selecting versions, deleted/added changes; rollback API path verified by integration tests.
 - API tokens: create scoped token bound to project/environment, token displayed once, revoke confirmation; list status updates.
-- Integrations: provider tabs render copyable snippets; create webhook, one-time signing secret banner, delete confirmation.
 - Team: invite link creation banner, cancel pending invitation; **fresh browser context** opens invite link → “You've been invited” → “Create an account to join” → registration with invite → joins existing organization; developer with no projects sees the no-projects state (not admin data).
 - Security: Rotate DEK confirmation → success banner; updated key counts; KMS overview renders; rewrap endpoint verified by integration test.
 - Personal settings: profile, password form validation, MFA setup dialog with QR code, active sessions list.

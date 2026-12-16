@@ -17,7 +17,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  Plug,
   Plus,
   ScrollText,
   Settings,
@@ -69,7 +68,6 @@ const NAV_CATEGORIES: Array<{ heading: string; items: NavItem[] }> = [
       { href: "/app/audit", label: "Audit Logs", icon: ScrollText, adminOnly: true, match: (p) => p.startsWith("/app/audit") },
       { href: "/app/notifications", label: "Notifications", icon: Bell, match: (p) => p.startsWith("/app/notifications") },
       { href: "/app/tokens", label: "API Tokens", icon: KeyRound, match: (p) => p.startsWith("/app/tokens") },
-      { href: "/app/integrations", label: "Integrations", icon: Plug, match: (p) => p.startsWith("/app/integrations") },
     ],
   },
   {

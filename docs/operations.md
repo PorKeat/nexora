@@ -30,7 +30,7 @@ Nexora is **not zero-knowledge**: the backend decrypts values transiently in mem
 | Metrics | `GET /actuator/prometheus` | Micrometer + Prometheus registry included. **Disabled unless `NEXORA_METRICS_PUBLIC=true`**; expose only on an internal scrape network. Standard metrics include `http_server_requests_seconds_*`, `hikaricp_connections_*`, `jvm_memory_used_bytes*`, `jvm_gc_pause_seconds_*`, `process_cpu_usage`, `system_cpu_usage`, `tomcat_threads_*`. |
 | Application logs | stdout/stderr | Single-line dev logs with request id; `prod` profile enables ECS JSON structured logs (`logging.structured.format.console=ecs`). Never log passwords, tokens, secret values, or key material. Request id is in MDC and returned as `X-Request-Id`. |
 | Audit log | `audit_logs` table / `/app/audit` | Authoritative record of reveals, exports, sync pulls/pushes, config changes, access changes, key rotations, auth events. Contains no secret values. |
-| Delivery records | `webhook_deliveries` / `/app/integrations` | Signed webhook attempts, including failures. |
+| Delivery records | `webhook_deliveries` / webhook API | Signed webhook attempts, including failures. |
 
 Useful PromQL starting points (adapt to your environment):
 

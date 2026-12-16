@@ -208,7 +208,7 @@ New projects start with no environments. Any project member can add environments
 - Dashboard → **API Tokens**: create `sync:read` and/or `sync:write` tokens, optionally bound to one project and environment, expiring in 1–365 days. The token is shown once and stored as a SHA-256 hash.
 - API tokens can only call sync/CLI endpoints; management endpoints reject them.
 - Removing a user from a project/org or revoking a token takes effect immediately.
-- CI/CD examples (GitHub Actions, GitLab CI/CD, Jenkins, Docker Compose, Kubernetes CronJob, Argo CD PreSync) are in [docs/ci-cd.md](docs/ci-cd.md) and the **Integrations** page.
+- CI/CD examples (GitHub Actions, GitLab CI/CD, Jenkins, Docker Compose, Kubernetes CronJob, Argo CD PreSync) are in [docs/ci-cd.md](docs/ci-cd.md).
 
 ---
 
