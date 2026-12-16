@@ -102,7 +102,7 @@ function AddMemberDialog({
             Invite people from the Team page first.
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-4">
+          <form noValidate onSubmit={submit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="member-select">Organization member</Label>
               <Select

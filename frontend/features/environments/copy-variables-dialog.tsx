@@ -110,7 +110,7 @@ export function CopyVariablesDialog({
             Copy every variable from <span className="font-medium text-foreground">{source.name}</span> into another environment. Values are re-encrypted for the target environment on the server.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           {!sourceReady ? (
             <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed">
               <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />

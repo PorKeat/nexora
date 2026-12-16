@@ -33,7 +33,7 @@ import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { OrgRoleBadge } from "@/components/domain";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { canManageOrg, useActiveOrg, useAuth } from "@/lib/auth";
-import { formatDate, formatRelative, titleCase } from "@/lib/utils";
+import { cn, formatDate, formatRelative, titleCase } from "@/lib/utils";
 import type { InvitationCreated, InvitationView, OrgMember, OrgRole } from "@/types/api";
 
 function InviteDialog({
@@ -89,9 +89,9 @@ function InviteDialog({
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Invite team member</DialogTitle>
-          <DialogDescription>Create a single-use invitation link for an email address. You&apos;ll share the link directly — Nexora never emails it automatically in this deployment.</DialogDescription>
+          <DialogDescription>Create a one-time invite link for an email address.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="invite-email">Email address</Label>
             <Input id="invite-email" type="email" placeholder="teammate@company.com" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -110,14 +110,14 @@ function InviteDialog({
               ]}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              {role === "OWNER" && "Owners can manage everything, including other owners and encryption key rotation."}
-              {role === "ADMIN" && "Admins manage the organization, members, access policies, audit logs, tokens, and webhooks."}
-              {role === "DEVELOPER" && "Developers can create projects and edit configuration in projects they belong to. Non-admins only see projects they're added to."}
-              {role === "VIEWER" && "Viewers can read open environments in projects they belong to, but can never reveal secrets."}
+              {role === "OWNER" && "Full control, including owners and key rotation."}
+              {role === "ADMIN" && "Manage members, projects, security, and access."}
+              {role === "DEVELOPER" && "Create projects and manage configuration."}
+              {role === "VIEWER" && "Read-only access to open environments."}
             </p>
           </div>
           <div className="rounded-md border bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            Invitations expire after 7 days. After inviting, add the new member to specific projects from each project&apos;s Members tab.
+            Invitations expire after 7 days. Add members to projects from each project&apos;s Members tab.
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -213,7 +213,7 @@ export default function TeamPage() {
     <div>
       <PageHeader
         title="Team"
-        description={`Manage who can access ${activeOrg.name}. Organization roles combine with project memberships and environment policies.`}
+        description={`Manage members and roles for ${activeOrg.name}.`}
         actions={canManage ? <Button size="sm" onClick={() => setInviteOpen(true)}><UserPlus /> Invite member</Button> : undefined}
       />
 
@@ -228,7 +228,7 @@ export default function TeamPage() {
                   <Badge variant="orange">{titleCase(createdInvite.role)}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Copy and share this link over a trusted channel. It expires {formatRelative(createdInvite.expiresAt)} and is only displayed once — if you lose it, cancel the invitation and create a new one.
+                  Share this link securely. It expires {formatRelative(createdInvite.expiresAt)} and is shown once.
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                   <code className="min-w-0 flex-1 select-all break-all rounded-md border bg-background px-3 py-2 font-mono text-[11.5px]">{createdInvite.inviteUrl}</code>
@@ -259,78 +259,83 @@ export default function TeamPage() {
           ) : members.length === 0 ? (
             <EmptyState className="border-0" icon={<Users className="h-5 w-5" />} title="No members match your search" description="Try a different name or email address." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">Member</th>
-                    <th className="px-4 py-2.5 font-medium">Organization role</th>
-                    <th className="px-4 py-2.5 font-medium">MFA</th>
-                    <th className="px-4 py-2.5 font-medium">Joined</th>
-                    {canManage ? <th className="px-4 py-2.5 text-right font-medium">Actions</th> : null}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {members.map((member) => {
-                    const isSelf = member.userId === user?.id;
-                    const ownerLocked = member.role === "OWNER" && !canGrantOwner;
-                    return (
-                      <tr key={member.userId} className="hover:bg-accent/30">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <Avatar name={member.name} />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-[13px] font-medium">{member.name}</span>
-                                {isSelf ? <Badge variant="neutral">You</Badge> : null}
-                              </div>
-                              <div className="truncate text-xs text-muted-foreground">{member.email}</div>
-                            </div>
+            <div>
+              <div className={cn("hidden items-center gap-4 border-b bg-muted/30 px-5 py-2.5 text-[11px] font-medium text-muted-foreground lg:grid", canManage ? "lg:grid-cols-[minmax(0,1fr)_180px_100px_120px_140px]" : "lg:grid-cols-[minmax(0,1fr)_180px_100px_120px]")}>
+                <span>Member</span>
+                <span>Role</span>
+                <span>MFA</span>
+                <span>Joined</span>
+                {canManage ? <span className="text-right">Actions</span> : null}
+              </div>
+              <div className="divide-y">
+                {members.map((member) => {
+                  const isSelf = member.userId === user?.id;
+                  const ownerLocked = member.role === "OWNER" && !canGrantOwner;
+                  return (
+                    <div
+                      key={member.userId}
+                      className={cn(
+                        "flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-accent/20 sm:px-5 lg:grid lg:items-center lg:gap-4",
+                        canManage ? "lg:grid-cols-[minmax(0,1fr)_180px_100px_120px_140px]" : "lg:grid-cols-[minmax(0,1fr)_180px_100px_120px]",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar name={member.name} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium">{member.name}</span>
+                            {isSelf ? <Badge variant="neutral">You</Badge> : null}
                           </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          {canManage && !ownerLocked ? (
-                            <Select
-                              aria-label={`Organization role for ${member.name}`}
-                              className="h-8 w-[136px] text-xs"
-                              value={member.role}
-                              disabled={busyId === member.userId || (!canGrantOwner && member.role === "OWNER")}
-                              onValueChange={(value) => void changeRole(member, value as OrgRole)}
-                              options={[
-                                ...(canGrantOwner ? [{ value: "OWNER", label: "Owner" }] : []),
-                                { value: "ADMIN", label: "Admin" },
-                                { value: "DEVELOPER", label: "Developer" },
-                                { value: "VIEWER", label: "Viewer" },
-                              ]}
-                            />
+                          <div className="truncate text-[11px] text-muted-foreground">{member.email}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 text-[11px] text-muted-foreground lg:hidden">Role</span>
+                        {canManage && !ownerLocked ? (
+                          <Select
+                            aria-label={`Organization role for ${member.name}`}
+                            className="h-8 w-[160px] text-xs"
+                            value={member.role}
+                            disabled={busyId === member.userId || (!canGrantOwner && member.role === "OWNER")}
+                            onValueChange={(value) => void changeRole(member, value as OrgRole)}
+                            options={[
+                              ...(canGrantOwner ? [{ value: "OWNER", label: "Owner" }] : []),
+                              { value: "ADMIN", label: "Admin" },
+                              { value: "DEVELOPER", label: "Developer" },
+                              { value: "VIEWER", label: "Viewer" },
+                            ]}
+                          />
+                        ) : (
+                          <OrgRoleBadge role={member.role} />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 text-[11px] text-muted-foreground lg:hidden">MFA</span>
+                        {member.mfaEnabled ? (
+                          <Badge variant="success"><ShieldCheck /> Enabled</Badge>
+                        ) : (
+                          <Badge variant="outline">Off</Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="w-12 shrink-0 text-[11px] lg:hidden">Joined</span>
+                        <span className="whitespace-nowrap">{formatDate(member.joinedAt, false)}</span>
+                      </div>
+                      {canManage ? (
+                        <div className="flex items-center lg:justify-end">
+                          {ownerLocked || isSelf ? (
+                            <span className="text-[11px] text-muted-foreground">{ownerLocked ? "Owner only" : "Manage in settings"}</span>
                           ) : (
-                            <OrgRoleBadge role={member.role} />
+                            <Button variant="ghost" size="icon-sm" aria-label={`Remove ${member.name}`} onClick={() => setRemoving(member)} disabled={busyId === member.userId}>
+                              <Trash2 className="text-muted-foreground hover:text-destructive" />
+                            </Button>
                           )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {member.mfaEnabled ? (
-                            <Badge variant="success"><ShieldCheck /> Enabled</Badge>
-                          ) : (
-                            <Badge variant="outline">Off</Badge>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{formatDate(member.joinedAt, false)}</td>
-                        {canManage ? (
-                          <td className="px-4 py-3 text-right">
-                            {ownerLocked || isSelf ? (
-                              <span className="text-[11px] text-muted-foreground">{ownerLocked ? "Owner only" : "Manage in settings"}</span>
-                            ) : (
-                              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${member.name}`} onClick={() => setRemoving(member)} disabled={busyId === member.userId}>
-                                <Trash2 className="text-muted-foreground hover:text-destructive" />
-                              </Button>
-                            )}
-                          </td>
-                        ) : null}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </CardContent>
@@ -341,7 +346,7 @@ export default function TeamPage() {
           <CardHeader className="flex-row items-start justify-between space-y-0">
             <div>
               <CardTitle>Pending invitations</CardTitle>
-              <CardDescription>Unaccepted invitation links for {activeOrg.name}. Accepted invitations become members automatically.</CardDescription>
+              <CardDescription>Unaccepted invite links for {activeOrg.name}.</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => setInviteOpen(true)}><MailPlus /> Invite</Button>
           </CardHeader>

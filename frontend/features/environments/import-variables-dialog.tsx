@@ -127,7 +127,7 @@ export function ImportVariablesDialog({
             Import a .env, JSON, or YAML file into <span className="font-medium text-foreground">{environmentName}</span>. Parsing and duplicate detection happen before anything is saved; the import creates one new version.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="import-format">Format</Label>

@@ -91,7 +91,7 @@ export default function OrganizationPage() {
               <CardDescription>{canManage ? "Update organization details and session policy." : "Only owners and admins can edit these settings."}</CardDescription>
             </CardHeader>
             <CardContent className="p-4 sm:p-5">
-              <form onSubmit={handleSubmit(save)} className="space-y-5">
+              <form noValidate onSubmit={handleSubmit(save)} className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="org-name">Organization name</Label>

@@ -163,7 +163,7 @@ export function RegisterForm() {
         </>
       ) : null}
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         {formError ? <AuthError message={formError} /> : null}
         {isInvite ? (
           <AuthNotice>

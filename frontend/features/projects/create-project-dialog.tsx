@@ -96,7 +96,7 @@ export function CreateProjectDialog({
           <DialogTitle>Create project</DialogTitle>
           <DialogDescription>A project groups environments and variables. You&apos;ll be its project admin.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="project-name">Project name</Label>

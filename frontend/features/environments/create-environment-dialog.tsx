@@ -90,7 +90,7 @@ export function CreateEnvironmentDialog({
           <DialogTitle>New environment</DialogTitle>
           <DialogDescription>Environments have independent variables, versions, permissions, and secret reveal policies.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="env-name">Name</Label>

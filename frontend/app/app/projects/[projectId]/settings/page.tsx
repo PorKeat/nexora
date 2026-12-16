@@ -129,7 +129,7 @@ export default function ProjectSettingsPage() {
           <CardDescription>Project details shown across the dashboard. The slug is fixed after creation.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit(save)} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit(save)} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
               <div className="space-y-1.5">
                 <Label htmlFor="settings-name">Project name</Label>

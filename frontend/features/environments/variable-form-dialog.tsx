@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -206,7 +207,7 @@ export function VariableFormDialog({
               : "Leave the value blank on a secret variable to keep its current value. Saving creates a new version."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1.25fr_0.75fr]">
             <div className="space-y-1.5">
               <Label htmlFor="var-key">Variable name</Label>
@@ -261,7 +262,12 @@ export function VariableFormDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="var-expires">Rotation reminder <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="var-expires" type="datetime-local" {...register("expiresAt")} />
+              <DateTimePicker
+                id="var-expires"
+                value={watch("expiresAt") ?? ""}
+                onChange={(value) => setValue("expiresAt", value, { shouldDirty: true })}
+                placeholder="No reminder"
+              />
               <p className="text-[11px] text-muted-foreground">Used to flag credentials that should be rotated soon.</p>
             </div>
             {mode === "edit" ? (

@@ -117,7 +117,7 @@ export function LoginForm() {
           ) : null}
 
           {(!providers || localEnabled) ? (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               {formError ? <AuthError message={formError} /> : null}
               {mfaRequired ? (
                 <div className="rounded-md border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-sm">

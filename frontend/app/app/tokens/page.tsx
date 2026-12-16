@@ -135,7 +135,7 @@ function CreateTokenDialog({
             API tokens authenticate the CLI and CI/CD pipelines. They can only call sync and CLI endpoints, and always inherit your current access — if you lose project access, the token stops working too.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
             <div className="space-y-1.5">
               <Label htmlFor="token-name">Token name</Label>

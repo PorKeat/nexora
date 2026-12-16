@@ -105,7 +105,7 @@ function ProfileCard({ user }: { user: User }) {
         <CardDescription>Shown next to changes and secret reveals.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit(save)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(save)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="profile-name">Full name</Label>
@@ -152,7 +152,7 @@ function PasswordCard() {
         <CardDescription>Changing it signs out other sessions.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit(change)} className="space-y-4" noValidate>
+        <form noValidate onSubmit={handleSubmit(change)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="current-password">Current password</Label>
@@ -308,7 +308,7 @@ function MfaCard({ user }: { user: User }) {
                 <DialogTitle>Set up authenticator app</DialogTitle>
                 <DialogDescription>Scan the QR code with your authenticator app, or enter the setup key manually, then confirm with a 6-digit code.</DialogDescription>
               </DialogHeader>
-              <form onSubmit={confirmSetup} className="space-y-4">
+              <form noValidate onSubmit={confirmSetup} className="space-y-4">
                 <div className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-4 sm:flex-row sm:items-start">
                   <div className="shrink-0 rounded-lg bg-white p-2.5 shadow-sm">
                     <QRCodeSVG value={setupData.otpauthUri} size={148} bgColor="#ffffff" fgColor="#0b0b0e" level="M" title="MFA setup QR code" />
@@ -342,7 +342,7 @@ function MfaCard({ user }: { user: User }) {
             <DialogTitle>Disable multi-factor authentication</DialogTitle>
             <DialogDescription>Confirm with your password and a current authenticator code or unused recovery code. All recovery codes are deleted.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={disableMfa} className="space-y-4">
+          <form noValidate onSubmit={disableMfa} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="disable-password">Password</Label>
               <Input id="disable-password" type="password" autoComplete="current-password" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} />

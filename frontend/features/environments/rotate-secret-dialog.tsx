@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, errorMessage } from "@/lib/api";
@@ -52,6 +53,7 @@ export function RotateSecretDialog({
     register,
     handleSubmit,
     reset,
+    watch,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { value: "", expiresAt: "", message: "" } });
@@ -96,7 +98,7 @@ export function RotateSecretDialog({
             Replace the encrypted value of <span className="font-mono font-medium text-foreground">{variable?.key}</span>. The old value is never shown or retained in plaintext; history records only that the secret was rotated.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="rotate-value">New secret value</Label>
@@ -111,7 +113,12 @@ export function RotateSecretDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="rotate-expiry">Next rotation reminder <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="rotate-expiry" type="datetime-local" {...register("expiresAt")} />
+              <DateTimePicker
+                id="rotate-expiry"
+                value={watch("expiresAt") ?? ""}
+                onChange={(value) => setValue("expiresAt", value, { shouldDirty: true })}
+                placeholder="No reminder"
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rotate-message">Version message <span className="font-normal text-muted-foreground">(optional)</span></Label>

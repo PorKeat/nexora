@@ -85,7 +85,7 @@ export function CreateOrganizationDialog({
             Organizations hold projects, environments, members, and encryption keys. You&apos;ll be its owner.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="new-org-name">Organization name</Label>
             <Input id="new-org-name" placeholder="Organization name" autoFocus {...register("name")} aria-invalid={!!errors.name} />

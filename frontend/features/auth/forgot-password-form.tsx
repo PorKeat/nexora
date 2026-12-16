@@ -73,7 +73,7 @@ export function ForgotPasswordForm() {
           </Button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           {formError ? <AuthError message={formError} /> : null}
           <div className="space-y-1.5">
             <Label htmlFor="forgot-email">Email address</Label>
