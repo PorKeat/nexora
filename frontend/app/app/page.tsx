@@ -283,20 +283,6 @@ export default function DashboardOverviewPage() {
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-3 py-3">
-              {environments.map(({ projectId, projectName, env }) => (
-                <Button
-                  key={env.id}
-                  asChild
-                  variant="outline"
-                  size="sm"
-                  className="min-w-[132px] flex-1 justify-center bg-background"
-                  title={multipleProjects ? `${projectName} · ${env.name}` : env.name}
-                >
-                  <Link href={`/app/projects/${projectId}/environments/${env.id}`}>Open {env.name}</Link>
-                </Button>
-              ))}
-            </div>
           </div>
         </>
       )}
