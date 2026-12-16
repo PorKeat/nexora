@@ -12,25 +12,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { AccessModeBadge, EnvironmentTypeIcon, RevealPolicyBadge, StatusDot } from "@/components/domain";
 import { apiFetch } from "@/lib/api";
-import { cn, formatRelative, pluralize } from "@/lib/utils";
+import { formatRelative, pluralize } from "@/lib/utils";
 import type { AuditLog, EnvironmentSummary } from "@/types/api";
-
-const ENV_ACCENTS: Record<EnvironmentSummary["type"], string> = {
-  DEVELOPMENT: "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  STAGING: "border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  PRODUCTION: "border-primary/30 bg-primary/10 text-primary",
-  TESTING: "border-violet-500/25 bg-violet-500/10 text-violet-600 dark:text-violet-400",
-  CUSTOM: "border-border bg-muted text-muted-foreground",
-};
 
 function EnvironmentCard({ env }: { env: EnvironmentSummary }) {
   return (
     <Link
       href={`/app/projects/${env.projectId}/environments/${env.id}`}
-      className="group rounded-lg border bg-card p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group rounded-lg border bg-card p-4 transition-colors hover:border-border hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-3">
-        <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border", ENV_ACCENTS[env.type])}>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground transition-colors group-hover:border-primary/30 group-hover:text-primary">
           <EnvironmentTypeIcon type={env.type} />
         </span>
         <div className="min-w-0 flex-1">
@@ -80,22 +72,22 @@ export default function ProjectOverviewPage() {
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3.5 shadow-soft">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary"><Layers className="h-4 w-4" /></span>
+        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><Layers className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.environments.length}</div>
             <div className="mt-1 text-xs text-muted-foreground">Environments you can access</div>
           </div>
         </div>
-        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3.5 shadow-soft">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400"><Users className="h-4 w-4" /></span>
+        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><Users className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.memberCount}</div>
             <div className="mt-1 text-xs text-muted-foreground">Project members</div>
           </div>
         </div>
-        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3.5 shadow-soft">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"><KeyRound className="h-4 w-4" /></span>
+        <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><KeyRound className="h-4 w-4" /></span>
           <div>
             <div className="text-lg font-semibold leading-none tabular-nums">{project.environments.reduce((sum, env) => sum + env.variableCount, 0)}</div>
             <div className="mt-1 text-xs text-muted-foreground">Variables in accessible environments</div>
@@ -170,7 +162,7 @@ export default function ProjectOverviewPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               <Link href={`/app/projects/${projectId}/compare`} className="group flex items-center gap-3 rounded-md border bg-background/60 px-3 py-2.5 transition-colors hover:border-primary/30 hover:bg-accent/50">
-                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400"><GitCompareArrows className="h-4 w-4" /></span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><GitCompareArrows className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium">Compare environments</span>
                   <span className="block text-[11px] text-muted-foreground">Find changed, missing, and extra variables</span>
@@ -178,7 +170,7 @@ export default function ProjectOverviewPage() {
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>
               <Link href={`/app/projects/${projectId}/history`} className="group flex items-center gap-3 rounded-md border bg-background/60 px-3 py-2.5 transition-colors hover:border-primary/30 hover:bg-accent/50">
-                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-400"><History className="h-4 w-4" /></span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><History className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium">Version history</span>
                   <span className="block text-[11px] text-muted-foreground">Audit changes and restore previous snapshots</span>

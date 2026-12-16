@@ -208,7 +208,7 @@ export function EnvironmentCompareView() {
               { label: "Only in base", value: data.summary.onlyBase, tone: "text-warning" },
               { label: "Only in target", value: data.summary.onlyTarget, tone: "text-sky-600 dark:text-sky-400" },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-lg border bg-card px-4 py-3 shadow-soft">
+              <div key={stat.label} className="rounded-lg border bg-card px-4 py-3">
                 <div className={cn("text-xl font-semibold tabular-nums", stat.tone)}>{stat.value}</div>
                 <div className="mt-1 text-[11px] text-muted-foreground">{stat.label}</div>
               </div>

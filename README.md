@@ -10,7 +10,7 @@ Nexora is a self-hosted environment configuration and secrets management platfor
 
 Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle** backend, **Next.js + TypeScript** dashboard, and a **Go + Cobra** cross-platform CLI. PostgreSQL is the only required stateful dependency.
 
-![Nexora landing page](docs/screenshots/landing.png)
+![Nexora secrets overview](docs/screenshots/dashboard-dark.png)
 
 ---
 

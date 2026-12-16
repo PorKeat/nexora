@@ -30,15 +30,15 @@ export default function AccessControlPage() {
       />
 
       <div className="mb-5 grid gap-3 md:grid-cols-3">
-        <div className="rounded-lg border bg-card p-4 shadow-soft">
+        <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-[13px] font-semibold"><Unlock className="h-3.5 w-3.5 text-emerald-500" /> Open environment</div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">Every project member can read variables. Project developers and admins can edit. Reveal depends on the secret policy.</p>
         </div>
-        <div className="rounded-lg border bg-card p-4 shadow-soft">
+        <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-[13px] font-semibold"><Lock className="h-3.5 w-3.5 text-warning" /> Restricted environment</div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">Only project admins and explicitly granted project members can see the environment. Grants never exceed a member&apos;s project role.</p>
         </div>
-        <div className="rounded-lg border bg-card p-4 shadow-soft">
+        <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-[13px] font-semibold"><Eye className="h-3.5 w-3.5 text-primary" /> Reveal policy</div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">Developers, admins only, or explicit per-member grants. Project viewers can never reveal secrets. Organization admins always have full access.</p>
         </div>

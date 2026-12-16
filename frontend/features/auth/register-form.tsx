@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { AuthError, AuthNotice, AuthShell } from "@/features/auth/auth-shell";
 import { Button } from "@/components/ui/button";
@@ -99,12 +99,12 @@ export function RegisterForm() {
 
   return (
     <AuthShell>
-      <div className="mb-7">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{isInvite ? "Accept your invitation" : "Create your workspace"}</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
+      <div className="mb-6">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{isInvite ? "Accept your invitation" : "Create your account"}</h1>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">
           {isInvite
             ? "Finish creating your account to join the organization you were invited to."
-            : "Set up your organization and start syncing environments in minutes."}
+            : "Set up your organization and start syncing environments."}
         </p>
       </div>
 
@@ -161,11 +161,11 @@ export function RegisterForm() {
           {errors.confirmPassword ? <p className="text-xs text-destructive">{errors.confirmPassword.message}</p> : null}
         </div>
         <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
-          {isInvite ? "Create account & join" : "Create workspace"} <ArrowRight className="h-4 w-4" />
+          {isInvite ? "Create account & join" : "Create account"}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-muted-foreground">
+      <p className="mt-5 text-center text-[13px] text-muted-foreground">
         Already have an account?{" "}
         <Link href="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
           Sign in

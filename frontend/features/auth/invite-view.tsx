@@ -68,12 +68,12 @@ export function InviteView() {
 
   return (
     <AuthShell>
-      <div className="mb-7">
-        <div className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15 text-primary">
-          <UserPlus className="h-5 w-5" />
+      <div className="mb-6">
+        <div className="mb-4 inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-muted/50 text-primary">
+          <UserPlus className="h-4 w-4" />
         </div>
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">You&apos;ve been invited</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">Join your team&apos;s Nexora organization.</p>
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight">You&apos;ve been invited</h1>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">Join your team&apos;s Nexora organization.</p>
       </div>
 
       {inviteQuery.isLoading || authLoading ? (
@@ -90,7 +90,7 @@ export function InviteView() {
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="rounded-lg border bg-card p-4 shadow-soft">
+          <div className="rounded-md border bg-background/50 p-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/15 text-primary">
                 <Building2 className="h-4 w-4" />

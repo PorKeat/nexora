@@ -61,9 +61,9 @@ export function ResetPasswordForm() {
 
   return (
     <AuthShell>
-      <div className="mb-7">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">Choose a new password</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">Resetting your password signs out all existing sessions.</p>
+      <div className="mb-6">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight">Choose a new password</h1>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">Resetting your password signs out all existing sessions.</p>
       </div>
       {!token ? (
         <div className="space-y-4">

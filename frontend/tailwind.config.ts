@@ -43,6 +43,7 @@ const config: Config = {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
         },
+        missing: "hsl(var(--missing))",
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",
@@ -65,18 +66,18 @@ const config: Config = {
         },
       },
       borderRadius: {
-        lg: "0.65rem",
-        md: "0.5rem",
-        sm: "0.375rem",
-        xl: "0.85rem",
+        lg: "0.5rem",
+        md: "0.375rem",
+        sm: "0.25rem",
+        xl: "0.5rem",
       },
       fontFamily: {
         sans: ["var(--font-geist-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
         mono: ["var(--font-geist-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       boxShadow: {
-        soft: "0 1px 2px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.18)",
-        glow: "0 0 0 1px hsl(var(--primary) / 0.25), 0 12px 40px -16px hsl(var(--primary) / 0.45)",
+        soft: "0 1px 2px 0 rgb(0 0 0 / 0.12)",
+        glow: "0 0 0 1px hsl(var(--primary) / 0.2)",
       },
       keyframes: {
         "fade-up": {

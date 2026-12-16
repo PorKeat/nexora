@@ -228,7 +228,7 @@ export function VersionHistoryView() {
                   aria-pressed={active}
                   className={cn(
                     "w-full rounded-lg border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active ? "border-primary/50 bg-primary/[0.05] shadow-soft ring-1 ring-primary/15" : "bg-card hover:border-primary/25 hover:bg-accent/30",
+                    active ? "border-primary/50 bg-primary/[0.06]" : "bg-card hover:border-border hover:bg-accent/30",
                   )}
                 >
                   <div className="flex items-center gap-2">

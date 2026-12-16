@@ -1,8 +1,10 @@
-import { LandingPage } from "@/features/landing/landing-page";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
-// The landing header adapts to an existing session, so render it per request instead of statically.
+// Session presence decides the initial destination, so never prerender this route.
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  return <LandingPage />;
+export default async function HomePage() {
+  const cookieStore = await cookies();
+  redirect(cookieStore.has("nexora_session") ? "/app" : "/login");
 }

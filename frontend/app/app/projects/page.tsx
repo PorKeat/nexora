@@ -21,22 +21,14 @@ const STATUS_TABS = [
   { value: "ARCHIVED", label: "Archived" },
 ] as const;
 
-const ACCENTS = [
-  "bg-orange-500/12 text-orange-600 dark:text-orange-400 border-orange-500/20",
-  "bg-sky-500/12 text-sky-600 dark:text-sky-400 border-sky-500/20",
-  "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-  "bg-violet-500/12 text-violet-600 dark:text-violet-400 border-violet-500/20",
-];
-
-function ProjectCard({ project, index }: { project: ProjectSummary; index: number }) {
-  const accent = ACCENTS[index % ACCENTS.length];
+function ProjectCard({ project }: { project: ProjectSummary }) {
   return (
     <Link
       href={`/app/projects/${project.id}`}
-      className="group flex flex-col rounded-lg border bg-card p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex flex-col rounded-lg border bg-card p-4 transition-colors hover:border-border hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-3">
-        <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border", accent)}>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground transition-colors group-hover:border-primary/30 group-hover:text-primary">
           <FolderKanban className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -172,8 +164,8 @@ export default function ProjectsPage() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {query.data.items.map((project, index) => (
-              <ProjectCard key={project.id} project={project} index={index} />
+            {query.data.items.map((project) => (
+              <ProjectCard key={project.id} project={project} />
             ))}
           </div>
           {query.data.totalPages > 1 ? (

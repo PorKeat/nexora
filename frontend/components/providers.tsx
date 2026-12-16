@@ -18,7 +18,7 @@ function ThemedToaster() {
       toastOptions={{
         classNames: {
           toast:
-            "group rounded-lg border border-border bg-popover text-popover-foreground shadow-xl text-sm",
+            "group rounded-md border border-border bg-popover text-popover-foreground shadow-lg text-[13px]",
           description: "text-muted-foreground",
           actionButton: "bg-primary text-primary-foreground",
           cancelButton: "bg-muted text-muted-foreground",

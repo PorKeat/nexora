@@ -41,9 +41,9 @@ export function ForgotPasswordForm() {
 
   return (
     <AuthShell>
-      <div className="mb-7">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">Reset your password</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">Enter your account email and we&apos;ll issue a single-use reset link.</p>
+      <div className="mb-6">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight">Reset your password</h1>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">Enter your email to receive a single-use reset link.</p>
       </div>
 
       {sent ? (

@@ -7,13 +7,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { AuthError, AuthShell } from "@/features/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, ApiError, errorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import type { Me } from "@/types/api";
 
 const schema = z.object({
@@ -27,11 +28,18 @@ export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const { me } = useAuth();
   const [formError, setFormError] = React.useState<string | null>(null);
   const [mfaRequired, setMfaRequired] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const nextParam = searchParams.get("next");
   const nextPath = nextParam && nextParam.startsWith("/app") ? nextParam : "/app";
+
+  React.useEffect(() => {
+    if (me && !mfaRequired) {
+      router.replace(nextPath);
+    }
+  }, [me, mfaRequired, nextPath, router]);
 
   const {
     register,
@@ -73,9 +81,9 @@ export function LoginForm() {
 
   return (
     <AuthShell>
-      <div className="mb-7">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">Welcome back</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">Sign in to manage and sync your team&apos;s environments.</p>
+      <div className="mb-6">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight">Sign in</h1>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">Access your organization&apos;s environments and secrets.</p>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -145,11 +153,11 @@ export function LoginForm() {
         ) : null}
 
         <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
-          {mfaRequired ? "Verify & sign in" : "Sign in"} <ArrowRight className="h-4 w-4" />
+          {mfaRequired ? "Verify & sign in" : "Sign in"}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-muted-foreground">
+      <p className="mt-5 text-center text-[13px] text-muted-foreground">
         New to Nexora?{" "}
         <Link href="/register" className="font-medium text-foreground underline-offset-4 hover:underline">
           Create an account

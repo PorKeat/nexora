@@ -93,7 +93,7 @@ export default function OrganizationPage() {
                 { label: "Environments", value: org.environmentCount, icon: Lock },
                 { label: "Variables", value: org.variableCount, icon: KeyRound },
               ].map((stat) => (
-                <div key={stat.label} className="rounded-lg border bg-card px-4 py-3.5 shadow-soft">
+                <div key={stat.label} className="rounded-lg border bg-card px-4 py-3">
                   <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><stat.icon className="h-3 w-3" /> {stat.label}</div>
                   <div className="mt-1.5 text-xl font-semibold tabular-nums">{stat.value}</div>
                 </div>
