@@ -443,7 +443,7 @@ export default function EnvironmentVariablesPage() {
                 aria-label="Filter by value type"
                 className="h-8 w-[116px] text-xs"
                 value={typeFilter}
-                onChange={(e) => { setTypeFilter(e.target.value); setPage(0); }}
+                onValueChange={(value) => { setTypeFilter(value); setPage(0); }}
                 options={[
                   { value: "", label: "All types" },
                   { value: "STRING", label: "String" },
@@ -457,8 +457,8 @@ export default function EnvironmentVariablesPage() {
                 aria-label="Sort variables"
                 className="h-8 w-[142px] text-xs"
                 value={`${sort}:${order}`}
-                onChange={(e) => {
-                  const [nextSort, nextOrder] = e.target.value.split(":") as ["key" | "updatedAt" | "createdAt", "asc" | "desc"];
+                onValueChange={(value) => {
+                  const [nextSort, nextOrder] = value.split(":") as ["key" | "updatedAt" | "createdAt", "asc" | "desc"];
                   setSort(nextSort);
                   setOrder(nextOrder);
                   setPage(0);

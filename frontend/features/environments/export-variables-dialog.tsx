@@ -84,7 +84,7 @@ export function ExportVariablesDialog({
             <Select
               id="export-format"
               value={format}
-              onChange={(e) => setFormat(e.target.value as ConfigFormat)}
+              onValueChange={(value) => setFormat(value as ConfigFormat)}
               options={[
                 { value: "env", label: ".env — printable environment file" },
                 { value: "json", label: "JSON — flat object" },

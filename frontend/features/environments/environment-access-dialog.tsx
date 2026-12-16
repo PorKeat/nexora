@@ -121,7 +121,7 @@ function AccessMemberRow({
                 className="h-7 w-[112px] border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0"
                 value={level}
                 disabled={viewerProjectRole || busy}
-                onChange={(e) => { setLevel(e.target.value as EnvAccessLevel); setTouched(true); }}
+                onValueChange={(value) => { setLevel(value as EnvAccessLevel); setTouched(true); }}
                 options={[
                   { value: "VIEWER", label: "Viewer" },
                   { value: "DEVELOPER", label: "Developer", disabled: viewerProjectRole },
@@ -247,7 +247,7 @@ export function EnvironmentAccessDialog({
                   <Select
                     id="policy-access-mode"
                     value={accessMode}
-                    onChange={(e) => setAccessMode(e.target.value as AccessMode)}
+                    onValueChange={(value) => setAccessMode(value as AccessMode)}
                     options={[
                       { value: "OPEN", label: "Open — all project members can read" },
                       { value: "RESTRICTED", label: "Restricted — explicit grants only" },
@@ -262,7 +262,7 @@ export function EnvironmentAccessDialog({
                   <Select
                     id="policy-reveal"
                     value={revealPolicy}
-                    onChange={(e) => setRevealPolicy(e.target.value as RevealPolicy)}
+                    onValueChange={(value) => setRevealPolicy(value as RevealPolicy)}
                     options={[
                       { value: "DEVELOPERS", label: "Developers & admins with write access" },
                       { value: "ADMINS", label: "Project admins only" },

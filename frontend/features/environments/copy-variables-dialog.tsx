@@ -132,7 +132,7 @@ export function CopyVariablesDialog({
               <Select
                 id="copy-target"
                 value={targetId}
-                onChange={(e) => setTargetId(e.target.value)}
+                onValueChange={setTargetId}
                 options={eligibleTargets.map((t) => ({ value: t.id, label: t.name }))}
               />
             )}

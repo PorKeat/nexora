@@ -108,13 +108,13 @@ function AddMemberDialog({
               <Select
                 id="member-select"
                 value={userId}
-                onChange={(e) => setUserId(e.target.value)}
+                onValueChange={setUserId}
                 options={candidates.map((c) => ({ value: c.userId, label: `${c.name} · ${c.email} (${c.orgRole.toLowerCase()})` }))}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="member-role">Project role</Label>
-              <Select id="member-role" value={role} onChange={(e) => setRole(e.target.value as ProjectRole)} options={PROJECT_ROLES} />
+              <Select id="member-role" value={role} onValueChange={(value) => setRole(value as ProjectRole)} options={PROJECT_ROLES} />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {role === "ADMIN" && "Can manage project settings, members, environments, and all access policies."}
                 {role === "DEVELOPER" && "Can create environments and edit variables in open environments and any restricted environment they are granted."}
@@ -261,7 +261,7 @@ export default function ProjectMembersPage() {
                             className="h-8 w-[150px] text-xs"
                             value={member.projectRole}
                             disabled={busyId === member.userId}
-                            onChange={(e) => void changeRole(member, e.target.value as ProjectRole)}
+                            onValueChange={(value) => void changeRole(member, value as ProjectRole)}
                             options={PROJECT_ROLES}
                           />
                         ) : (

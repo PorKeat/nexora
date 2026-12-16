@@ -158,7 +158,7 @@ export function EnvironmentCompareView() {
           <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
             <div className="space-y-1.5">
               <label htmlFor="compare-base" className="text-xs font-medium text-muted-foreground">Base environment</label>
-              <Select id="compare-base" value={baseId} onChange={(e) => changeBase(e.target.value)} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
+              <Select id="compare-base" value={baseId} onValueChange={changeBase} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
               {baseEnv ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span>{baseEnv.variableCount} variables</span><span>·</span><span>{baseEnv.secretCount} secrets</span><span>·</span><span>{baseEnv.canReveal ? "reveal allowed" : "reveal restricted"}</span>
@@ -178,7 +178,7 @@ export function EnvironmentCompareView() {
             </Button>
             <div className="space-y-1.5">
               <label htmlFor="compare-target" className="text-xs font-medium text-muted-foreground">Target environment</label>
-              <Select id="compare-target" value={targetId} onChange={(e) => changeTarget(e.target.value)} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
+              <Select id="compare-target" value={targetId} onValueChange={changeTarget} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
               {targetEnv ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span>{targetEnv.variableCount} variables</span><span>·</span><span>{targetEnv.secretCount} secrets</span><span>·</span><span>{targetEnv.canWrite ? "writable" : "read-only"}</span>

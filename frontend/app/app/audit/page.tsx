@@ -80,14 +80,14 @@ export default function AuditLogsPage() {
               aria-label="Filter by event type"
               className="h-8 w-full text-xs sm:w-[220px]"
               value={action}
-              onChange={(e) => { setAction(e.target.value); setPage(0); }}
+              onValueChange={(value) => { setAction(value); setPage(0); }}
               options={actionOptions}
             />
             <Select
               aria-label="Filter by project"
               className="h-8 w-full text-xs sm:w-[200px]"
               value={projectId}
-              onChange={(e) => { setProjectId(e.target.value); setPage(0); }}
+              onValueChange={(value) => { setProjectId(value); setPage(0); }}
               options={[{ value: "", label: "All projects" }, ...(projectsQuery.data?.items ?? []).map((p) => ({ value: p.id, label: p.name }))]}
             />
             {(action || projectId) ? (

@@ -215,7 +215,7 @@ export function VariableFormDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="var-type">Value type</Label>
-              <Select id="var-type" options={VALUE_TYPES} {...register("valueType")} />
+              <Select id="var-type" options={VALUE_TYPES} value={valueType} onValueChange={(value) => setValue("valueType", value as ValueType, { shouldDirty: true })} />
             </div>
           </div>
 

@@ -189,7 +189,7 @@ export function VersionHistoryView() {
             aria-label="Select environment"
             className="h-8 w-[170px] text-xs"
             value={envId}
-            onChange={(e) => changeEnvironment(e.target.value)}
+            onValueChange={changeEnvironment}
             options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))}
           />
           <Button asChild variant="outline" size="sm">

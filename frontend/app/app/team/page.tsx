@@ -101,7 +101,7 @@ function InviteDialog({
             <Select
               id="invite-role"
               value={role}
-              onChange={(e) => setRole(e.target.value as OrgRole)}
+              onValueChange={(value) => setRole(value as OrgRole)}
               options={[
                 ...(canGrantOwner ? [{ value: "OWNER", label: "Owner — full control including billing-level access" }] : []),
                 { value: "ADMIN", label: "Admin — manage members, projects, security" },
@@ -295,7 +295,7 @@ export default function TeamPage() {
                               className="h-8 w-[136px] text-xs"
                               value={member.role}
                               disabled={busyId === member.userId || (!canGrantOwner && member.role === "OWNER")}
-                              onChange={(e) => void changeRole(member, e.target.value as OrgRole)}
+                              onValueChange={(value) => void changeRole(member, value as OrgRole)}
                               options={[
                                 ...(canGrantOwner ? [{ value: "OWNER", label: "Owner" }] : []),
                                 { value: "ADMIN", label: "Admin" },

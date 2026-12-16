@@ -174,7 +174,7 @@ function CreateTokenDialog({
               <Select
                 id="token-project"
                 value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
+                onValueChange={setProjectId}
                 options={[
                   { value: "", label: "Any project I can access" },
                   ...(projectsQuery.data?.items ?? []).map((p) => ({ value: p.id, label: p.name })),
@@ -188,7 +188,7 @@ function CreateTokenDialog({
                 id="token-env"
                 value={environmentId}
                 disabled={!projectId}
-                onChange={(e) => setEnvironmentId(e.target.value)}
+                onValueChange={setEnvironmentId}
                 options={[
                   { value: "", label: projectId ? "Any environment in project" : "Select a project first" },
                   ...(projectQuery.data?.environments ?? []).map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` })),

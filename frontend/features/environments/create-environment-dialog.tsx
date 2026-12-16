@@ -48,6 +48,8 @@ export function CreateEnvironmentDialog({
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -111,7 +113,8 @@ export function CreateEnvironmentDialog({
                   { value: "TESTING", label: "Testing" },
                   { value: "PRODUCTION", label: "Production" },
                 ]}
-                {...register("type")}
+                value={watch("type")}
+                onValueChange={(value) => setValue("type", value as FormValues["type"], { shouldDirty: true })}
               />
             </div>
             <div className="space-y-1.5">
@@ -122,7 +125,8 @@ export function CreateEnvironmentDialog({
                   { value: "OPEN", label: "Open — all project members" },
                   { value: "RESTRICTED", label: "Restricted — explicit grants" },
                 ]}
-                {...register("accessMode")}
+                value={watch("accessMode")}
+                onValueChange={(value) => setValue("accessMode", value as FormValues["accessMode"], { shouldDirty: true })}
               />
             </div>
             <div className="space-y-1.5">
@@ -134,7 +138,8 @@ export function CreateEnvironmentDialog({
                   { value: "ADMINS", label: "Project admins only" },
                   { value: "EXPLICIT", label: "Explicit per-member grants" },
                 ]}
-                {...register("revealPolicy")}
+                value={watch("revealPolicy")}
+                onValueChange={(value) => setValue("revealPolicy", value as FormValues["revealPolicy"], { shouldDirty: true })}
               />
             </div>
             <div className="space-y-1.5 sm:col-span-2">

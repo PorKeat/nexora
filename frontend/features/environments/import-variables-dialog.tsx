@@ -134,7 +134,7 @@ export function ImportVariablesDialog({
               <Select
                 id="import-format"
                 value={format}
-                onChange={(e) => setFormat(e.target.value as ConfigFormat)}
+                onValueChange={(value) => setFormat(value as ConfigFormat)}
                 options={[
                   { value: "env", label: ".env / dotenv" },
                   { value: "json", label: "JSON object" },
@@ -147,7 +147,7 @@ export function ImportVariablesDialog({
               <Select
                 id="import-mode"
                 value={mode}
-                onChange={(e) => setMode(e.target.value as "merge" | "replace")}
+                onValueChange={(value) => setMode(value as "merge" | "replace")}
                 options={[
                   { value: "merge", label: "Merge — add & update" },
                   { value: "replace", label: "Replace — remove missing" },
@@ -159,7 +159,7 @@ export function ImportVariablesDialog({
               <Select
                 id="import-secret-mode"
                 value={secretMode}
-                onChange={(e) => setSecretMode(e.target.value as "auto" | "all" | "none")}
+                onValueChange={(value) => setSecretMode(value as "auto" | "all" | "none")}
                 options={[
                   { value: "auto", label: "Auto-detect sensitive names" },
                   { value: "all", label: "Always secret" },
