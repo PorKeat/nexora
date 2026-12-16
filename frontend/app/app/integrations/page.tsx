@@ -27,6 +27,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox, Switch } from "@/components/ui/switch";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { CreateProjectDialog } from "@/features/projects/create-project-dialog";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -49,7 +51,7 @@ import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { canManageOrg, useActiveOrg } from "@/lib/auth";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
-import type { WebhookDelivery, WebhookList, WebhookView } from "@/types/api";
+import type { ProjectDetail, ProjectPage, WebhookDelivery, WebhookList, WebhookView } from "@/types/api";
 
 interface CiProvider {
   id: string;
@@ -61,26 +63,35 @@ interface CiProvider {
   filename: string;
 }
 
-const CI_PROVIDERS: CiProvider[] = [
-  {
-    id: "github",
-    name: "GitHub Actions",
-    icon: GitBranch,
-    summary: "Run deployments and builds with an environment-bound, read-only token stored as a GitHub secret.",
-    steps: [
-      "Create a token bound to the project and environment with sync:read only.",
-      "Add NEXORA_TOKEN as a repository or environment secret.",
-      "Add NEXORA_API_URL as a repository variable pointing to your Nexora API origin.",
-      "Install the nexora binary on the runner (release artifact or internal package registry), then use nexora run.",
-    ],
-    filename: ".github/workflows/deploy.yml",
-    code: `name: Deploy production
+interface CiContext {
+  projectName: string;
+  projectSlug: string;
+  envName: string;
+  envSlug: string;
+  origin: string;
+}
+
+function buildCiProviders({ projectName, projectSlug, envName, envSlug, origin }: CiContext): CiProvider[] {
+  return [
+    {
+      id: "github",
+      name: "GitHub Actions",
+      icon: GitBranch,
+      summary: `Run deployments and builds for ${projectName} → ${envName} with an environment-bound, read-only token stored as a GitHub secret.`,
+      steps: [
+        `Create a token bound to ${projectName} → ${envName} with sync:read only.`,
+        "Add NEXORA_TOKEN as a repository or environment secret.",
+        `Add NEXORA_API_URL as a repository variable set to ${origin}.`,
+        "Install the nexora binary on the runner (release artifact or internal package registry), then use nexora run.",
+      ],
+      filename: ".github/workflows/deploy.yml",
+      code: `name: Deploy ${envSlug}
 on:
   workflow_dispatch:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${envSlug}
     steps:
       - uses: actions/checkout@v4
       # Install nexora from your release artifact / internal registry first, e.g.:
@@ -89,90 +100,90 @@ jobs:
         env:
           NEXORA_API_URL: \${{ vars.NEXORA_API_URL }}
           NEXORA_TOKEN: \${{ secrets.NEXORA_TOKEN }}
-        run: nexora run --env production -- ./scripts/deploy.sh`,
-  },
-  {
-    id: "gitlab",
-    name: "GitLab CI/CD",
-    icon: Layers,
-    summary: "Use masked, protected CI/CD variables and a short-lived read-only token in a protected environment job.",
-    steps: [
-      "Create a sync:read token bound to the environment (expire in 30–90 days).",
-      "Add NEXORA_TOKEN and NEXORA_API_URL as masked, protected CI/CD variables.",
-      "Use an image that includes nexora (or install it in before_script).",
-    ],
-    filename: ".gitlab-ci.yml",
-    code: `deploy:production:
+        run: nexora run --env ${envSlug} -- ./scripts/deploy.sh`,
+    },
+    {
+      id: "gitlab",
+      name: "GitLab CI/CD",
+      icon: Layers,
+      summary: `Use masked, protected CI/CD variables and a short-lived read-only token for ${projectName} → ${envName}.`,
+      steps: [
+        `Create a sync:read token bound to ${projectName} → ${envName} (expire in 30–90 days).`,
+        `Add NEXORA_TOKEN and NEXORA_API_URL (${origin}) as masked, protected CI/CD variables.`,
+        "Use an image that includes nexora (or install it in before_script).",
+      ],
+      filename: ".gitlab-ci.yml",
+      code: `deploy:${envSlug}:
   stage: deploy
-  image: registry.example.com/ci/app-builder:latest  # includes nexora
-  environment: production
+  image: your-registry/ci-app-builder:latest  # includes nexora
+  environment: ${envSlug}
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: manual
   script:
-    - nexora run --env production -- ./scripts/deploy.sh`,
-  },
-  {
-    id: "jenkins",
-    name: "Jenkins",
-    icon: Terminal,
-    summary: "Bind the Nexora token as a Jenkins credential and wrap the deployment step so secrets only exist in the child process.",
-    steps: [
-      "Store the token as a Secret text credential (id: nexora-production-token).",
-      "Restrict the credential to the production deployment job/folder.",
-      "Never echo the token or enable set -x around deployment commands that might print environment variables.",
-    ],
-    filename: "Jenkinsfile",
-    code: `pipeline {
+    - nexora run --env ${envSlug} -- ./scripts/deploy.sh`,
+    },
+    {
+      id: "jenkins",
+      name: "Jenkins",
+      icon: Terminal,
+      summary: `Bind a token for ${projectName} → ${envName} as a Jenkins credential and wrap the deployment step so secrets only exist in the child process.`,
+      steps: [
+        `Store the token as a Secret text credential (id: nexora-${envSlug}-token).`,
+        `Restrict the credential to the ${envName} deployment job or folder.`,
+        "Never echo the token or enable set -x around deployment commands that might print environment variables.",
+      ],
+      filename: "Jenkinsfile",
+      code: `pipeline {
   agent any
   stages {
-    stage('Deploy production') {
+    stage('Deploy ${envName}') {
       steps {
-        withCredentials([string(credentialsId: 'nexora-production-token', variable: 'NEXORA_TOKEN')]) {
-          withEnv(['NEXORA_API_URL=https://nexora.example.com']) {
-            sh 'nexora run --env production -- ./scripts/deploy.sh'
+        withCredentials([string(credentialsId: 'nexora-${envSlug}-token', variable: 'NEXORA_TOKEN')]) {
+          withEnv(['NEXORA_API_URL=${origin}']) {
+            sh 'nexora run --env ${envSlug} -- ./scripts/deploy.sh'
           }
         }
       }
     }
   }
 }`,
-  },
-  {
-    id: "docker",
-    name: "Docker Compose",
-    icon: Ship,
-    summary: "Inject configuration into Compose interpolation without writing an .env file to the build workspace.",
-    steps: [
-      "Reference variables in your compose file (environment: - DATABASE_URL=${DATABASE_URL}).",
-      "Run compose through nexora run so variables are present in the child process environment.",
-      "Restrict the token to the target environment and sync:read.",
-    ],
-    filename: "deploy/docker-compose.prod.yml",
-    code: `services:
+    },
+    {
+      id: "docker",
+      name: "Docker Compose",
+      icon: Ship,
+      summary: `Inject ${projectName} → ${envName} configuration into Compose interpolation without writing an .env file to the build workspace.`,
+      steps: [
+        `Reference variables in your compose file (for example DATABASE_URL from ${projectName}).`,
+        "Run compose through nexora run so variables are present in the child process environment.",
+        `Restrict the token to ${envName} and sync:read.`,
+      ],
+      filename: `deploy/docker-compose.${envSlug}.yml`,
+      code: `services:
   app:
-    image: registry.example.com/app:\${IMAGE_TAG}
+    image: your-registry/app:\${IMAGE_TAG}
     environment:
       - DATABASE_URL=\${DATABASE_URL}
       - STRIPE_SECRET_KEY=\${STRIPE_SECRET_KEY}
     restart: unless-stopped
 
 # In CI (no .env file written):
-# nexora run --env production -- docker compose -f deploy/docker-compose.prod.yml up -d`,
-  },
-  {
-    id: "kubernetes",
-    name: "Kubernetes",
-    icon: Boxes,
-    summary: "Synchronize a Kubernetes Secret from a restricted environment using a dedicated CronJob or CI deploy step.",
-    steps: [
-      "Build an internal image containing nexora and kubectl (registry.example.com/nexora-cli).",
-      "Store a read-only, environment-bound token in a Kubernetes Secret named nexora-ci.",
-      "Grant the job's ServiceAccount only get/patch on the target Secret.",
-      "nexora pull writes .env with mode 0600; kubectl consumes it with --from-env-file and nothing is printed.",
-    ],
-    filename: "deploy/nexora-secret-sync.yaml",
-    code: `apiVersion: batch/v1
+# nexora run --env ${envSlug} -- docker compose -f deploy/docker-compose.${envSlug}.yml up -d`,
+    },
+    {
+      id: "kubernetes",
+      name: "Kubernetes",
+      icon: Boxes,
+      summary: `Synchronize a Kubernetes Secret from ${projectName} → ${envName} using a dedicated CronJob or CI deploy step.`,
+      steps: [
+        "Build an internal image containing nexora and kubectl (for example your-registry/nexora-cli).",
+        `Store a read-only token bound to ${projectName} → ${envName} in a Kubernetes Secret named nexora-ci.`,
+        "Grant the job's ServiceAccount only get/patch on the target Secret.",
+        "nexora pull writes .env with mode 0600; kubectl consumes it with --from-env-file and nothing is printed.",
+      ],
+      filename: "deploy/nexora-secret-sync.yaml",
+      code: `apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: nexora-secret-sync
@@ -185,10 +196,10 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: sync
-              image: registry.example.com/nexora-cli:0.1.0  # nexora + kubectl
+              image: your-registry/nexora-cli:latest  # nexora + kubectl
               env:
                 - name: NEXORA_API_URL
-                  value: https://nexora.example.com
+                  value: ${origin}
                 - name: NEXORA_TOKEN
                   valueFrom:
                     secretKeyRef: { name: nexora-ci, key: token }
@@ -196,23 +207,23 @@ spec:
               args:
                 - |
                   set -eu
-                  nexora init --project payments-api --env production --no-gitignore
+                  nexora init --project ${projectSlug} --env ${envSlug} --no-gitignore
                   nexora pull
                   kubectl create secret generic app-config \\
                     --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -`,
-  },
-  {
-    id: "argocd",
-    name: "Argo CD",
-    icon: Layers,
-    summary: "Use an Argo CD PreSync hook Job so the Kubernetes Secret is refreshed before workloads roll out.",
-    steps: [
-      "Package nexora + kubectl in an internal image and store the token in the nexora-ci Secret.",
-      "Add the PreSync Job alongside the application manifests.",
-      "Scope the Job's ServiceAccount to the single application Secret.",
-    ],
-    filename: "deploy/argocd-nexora-presync.yaml",
-    code: `apiVersion: batch/v1
+    },
+    {
+      id: "argocd",
+      name: "Argo CD",
+      icon: Layers,
+      summary: `Use an Argo CD PreSync hook Job so the Kubernetes Secret for ${projectName} → ${envName} is refreshed before workloads roll out.`,
+      steps: [
+        "Package nexora + kubectl in an internal image and store the token in the nexora-ci Secret.",
+        `Add the PreSync Job alongside the application manifests for ${projectName}.`,
+        "Scope the Job's ServiceAccount to the single application Secret.",
+      ],
+      filename: "deploy/argocd-nexora-presync.yaml",
+      code: `apiVersion: batch/v1
 kind: Job
 metadata:
   name: nexora-config-sync
@@ -226,10 +237,10 @@ spec:
       restartPolicy: Never
       containers:
         - name: sync
-          image: registry.example.com/nexora-cli:0.1.0
+          image: your-registry/nexora-cli:latest
           env:
             - name: NEXORA_API_URL
-              value: https://nexora.example.com
+              value: ${origin}
             - name: NEXORA_TOKEN
               valueFrom:
                 secretKeyRef: { name: nexora-ci, key: token }
@@ -237,12 +248,13 @@ spec:
           args:
             - |
               set -eu
-              nexora init --project payments-api --env production --no-gitignore
+              nexora init --project ${projectSlug} --env ${envSlug} --no-gitignore
               nexora pull
               kubectl create secret generic app-config \\
                 --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -`,
-  },
-];
+    },
+  ];
+}
 
 function CreateWebhookDialog({
   open,
@@ -317,11 +329,11 @@ function CreateWebhookDialog({
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="webhook-name">Name</Label>
-            <Input id="webhook-name" placeholder="Slack deploy bot / Audit collector" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+            <Input id="webhook-name" placeholder="Webhook name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="webhook-url">Endpoint URL</Label>
-            <Input id="webhook-url" placeholder="https://hooks.example.com/nexora" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[12.5px]" maxLength={1000} />
+            <Input id="webhook-url" placeholder="https://your-endpoint/hook" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[12.5px]" maxLength={1000} />
             <p className="text-[11px] text-muted-foreground">HTTPS is required in production. Private and loopback targets are blocked unless the operator enables local development delivery.</p>
           </div>
           <div className="space-y-2">
@@ -394,12 +406,27 @@ export default function IntegrationsPage() {
   const activeOrg = useActiveOrg();
   const queryClient = useQueryClient();
   const isAdmin = canManageOrg(activeOrg.role);
-  const [providerId, setProviderId] = React.useState(CI_PROVIDERS[0]!.id);
+  const [providerId, setProviderId] = React.useState("github");
+  const [origin, setOrigin] = React.useState<string | null>(null);
+  const [projectId, setProjectId] = React.useState("");
+  const [envId, setEnvId] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
   const [createdSecret, setCreatedSecret] = React.useState<{ webhook: WebhookView; signingSecret: string } | null>(null);
   const [deliveriesFor, setDeliveriesFor] = React.useState<WebhookView | null>(null);
   const [deleting, setDeleting] = React.useState<WebhookView | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const projectsQuery = useQuery<ProjectPage>({
+    queryKey: ["projects", activeOrg.id, "integrations"],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: "0", size: "48" });
+      return apiFetch<ProjectPage>(`/organizations/${activeOrg.id}/projects?${params.toString()}`);
+    },
+  });
 
   const webhooksQuery = useQuery<WebhookList>({
     queryKey: ["webhooks", activeOrg.id],
@@ -407,7 +434,30 @@ export default function IntegrationsPage() {
     enabled: isAdmin,
   });
 
-  const provider = CI_PROVIDERS.find((p) => p.id === providerId) ?? CI_PROVIDERS[0]!;
+  const projects = projectsQuery.data?.items ?? [];
+  const selectedProject = projects.find((item) => item.id === projectId) ?? projects[0] ?? null;
+  const projectDetailQuery = useQuery<ProjectDetail>({
+    queryKey: ["project", selectedProject?.id],
+    queryFn: () => apiFetch<ProjectDetail>(`/projects/${selectedProject!.id}`),
+    enabled: !!selectedProject,
+  });
+  const environments = projectDetailQuery.data?.environments ?? [];
+  const selectedEnv =
+    environments.find((item) => item.id === envId) ??
+    environments.find((item) => item.slug === "production") ??
+    environments[0] ??
+    null;
+  const ciProviders =
+    origin && selectedProject && selectedEnv
+      ? buildCiProviders({
+          projectName: selectedProject.name,
+          projectSlug: selectedProject.slug,
+          envName: selectedEnv.name,
+          envSlug: selectedEnv.slug,
+          origin,
+        })
+      : [];
+  const provider = ciProviders.find((item) => item.id === providerId) ?? ciProviders[0] ?? null;
 
   async function toggleEnabled(webhook: WebhookView, enabled: boolean) {
     setBusyId(webhook.id);
@@ -469,86 +519,160 @@ export default function IntegrationsPage() {
         </TabsList>
 
         <TabsContent value="ci" className="space-y-4">
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="CI/CD providers">
-            {CI_PROVIDERS.map((p) => {
-              const Icon = p.icon;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={providerId === p.id}
-                  onClick={() => setProviderId(p.id)}
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    providerId === p.id ? "border-primary/40 bg-primary/10 text-foreground" : "bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
-                >
-                  <Icon className={cn("h-3.5 w-3.5", providerId === p.id ? "text-primary" : "")} /> {p.name}
-                </button>
-              );
-            })}
-          </div>
+          {!origin || projectsQuery.isLoading || (selectedProject && projectDetailQuery.isLoading) ? (
+            <div className="space-y-4" aria-label="Loading CI/CD recipes">
+              <div className="flex gap-3">
+                <Skeleton className="h-9 w-64 rounded-md" />
+                <Skeleton className="h-9 w-56 rounded-md" />
+              </div>
+              <Skeleton className="h-10 w-full max-w-xl rounded-md" />
+              <div className="grid gap-4 lg:grid-cols-[0.78fr_1.22fr]">
+                <Skeleton className="h-72 rounded-lg" />
+                <Skeleton className="h-72 rounded-lg" />
+              </div>
+            </div>
+          ) : projectsQuery.isError ? (
+            <ErrorState
+              title="Could not load projects"
+              message={errorMessage(projectsQuery.error)}
+              onRetry={() => void projectsQuery.refetch()}
+            />
+          ) : !selectedProject ? (
+            <EmptyState
+              icon={<Terminal className="h-4 w-4" />}
+              title="Create a project to generate CI/CD snippets"
+              description="Pipeline recipes are built from your real project and environment names. Create your first project to get started."
+              action={
+                <CreateProjectDialog
+                  trigger={
+                    <Button>
+                      <Plus /> New project
+                    </Button>
+                  }
+                />
+              }
+            />
+          ) : projectDetailQuery.isError ? (
+            <ErrorState
+              title="Could not load project environments"
+              message={errorMessage(projectDetailQuery.error)}
+              onRetry={() => void projectDetailQuery.refetch()}
+            />
+          ) : !selectedEnv || !provider ? (
+            <EmptyState
+              icon={<Terminal className="h-4 w-4" />}
+              title="No environment available"
+              description="The selected project has no environments you can access. Create an environment from the project page first."
+            />
+          ) : (
+            <>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="w-full space-y-1.5 sm:w-64">
+                  <label htmlFor="integration-project" className="text-xs font-medium text-muted-foreground">Project</label>
+                  <Select
+                    id="integration-project"
+                    value={selectedProject.id}
+                    onChange={(event) => {
+                      setProjectId(event.target.value);
+                      setEnvId("");
+                    }}
+                    options={projects.map((item) => ({ value: item.id, label: item.name }))}
+                  />
+                </div>
+                <div className="w-full space-y-1.5 sm:w-60">
+                  <label htmlFor="integration-environment" className="text-xs font-medium text-muted-foreground">Environment</label>
+                  <Select
+                    id="integration-environment"
+                    value={selectedEnv.id}
+                    onChange={(event) => setEnvId(event.target.value)}
+                    options={environments.map((item) => ({ value: item.id, label: `${item.name} (${item.slug})` }))}
+                  />
+                </div>
+                <p className="pb-2 text-[11px] text-muted-foreground">Snippets use this real project, environment, and origin.</p>
+              </div>
 
-          <div className="grid gap-4 lg:grid-cols-[0.78fr_1.22fr]">
-            <div className="space-y-4">
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="CI/CD providers">
+                {ciProviders.map((p) => {
+                  const Icon = p.icon;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={provider.id === p.id}
+                      onClick={() => setProviderId(p.id)}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        provider.id === p.id ? "border-primary/40 bg-primary/10 text-foreground" : "bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      <Icon className={cn("h-3.5 w-3.5", provider.id === p.id ? "text-primary" : "")} /> {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-[0.78fr_1.22fr]">
+                <div className="space-y-4">
+                  <Card>
+                    <CardHeader>
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground"><provider.icon className="h-4 w-4" /></span>
+                        <div>
+                          <CardTitle className="text-[15px]">{provider.name}</CardTitle>
+                          <CardDescription className="text-xs">Recipe · {provider.filename}</CardDescription>
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <p className="text-[13px] leading-relaxed text-muted-foreground">{provider.summary}</p>
+                      <ol className="space-y-2.5">
+                        {provider.steps.map((step, index) => (
+                          <li key={index} className="flex gap-2.5 text-xs leading-relaxed">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-muted-foreground">{index + 1}</span>
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </CardContent>
+                  </Card>
+                  <Card className="bg-muted/30">
+                    <CardContent className="p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold"><Check className="h-3.5 w-3.5 text-success" /> Security rules for pipelines</div>
+                      <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                        <li>• Use <span className="font-medium text-foreground">sync:read</span> tokens bound to a single environment for deployments.</li>
+                        <li>• Keep tokens in your CI provider&apos;s masked secret store, never in YAML or logs.</li>
+                        <li>• Rotate tokens on a schedule and revoke immediately if a job is compromised.</li>
+                        <li>• Never run with shell tracing enabled around <code className="font-mono">nexora run</code>.</li>
+                      </ul>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <Card className="overflow-hidden">
+                  <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2.5">
+                    <span className="font-mono text-[11px] text-muted-foreground">{provider.filename}</span>
+                    <CopyButton value={provider.code} variant="outline" size="sm" label="Copy snippet" toastLabel="Snippet copied" />
+                  </div>
+                  <pre className="max-h-[560px] overflow-auto bg-[#0b0b0e] p-4 font-mono text-[11.5px] leading-relaxed text-neutral-300">
+                    <code>{provider.code}</code>
+                  </pre>
+                </Card>
+              </div>
+
               <Card>
                 <CardHeader>
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary"><provider.icon className="h-4 w-4" /></span>
-                    <div>
-                      <CardTitle className="text-[15px]">{provider.name}</CardTitle>
-                      <CardDescription className="text-xs">Recipe · {provider.filename}</CardDescription>
-                    </div>
-                  </div>
+                  <CardTitle className="text-sm">How nexora run works</CardTitle>
+                  <CardDescription className="text-xs">One mechanism works across every CI provider.</CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  <p className="text-[13px] leading-relaxed text-muted-foreground">{provider.summary}</p>
-                  <ol className="space-y-2.5">
-                    {provider.steps.map((step, index) => (
-                      <li key={index} className="flex gap-2.5 text-xs leading-relaxed">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">{index + 1}</span>
-                        <span>{step}</span>
-                      </li>
-                    ))}
-                  </ol>
+                <CardContent className="grid gap-3 text-xs leading-relaxed text-muted-foreground md:grid-cols-3">
+                  <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">1 · Authenticate</span>The CLI sends <code className="font-mono">NEXORA_TOKEN</code> as a bearer token over TLS with certificate validation. The token must carry <code className="font-mono">sync:read</code> and be bound to the environment.</div>
+                  <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">2 · Fetch minimally</span>The CLI downloads the environment snapshot only if the ETag changed. Values are kept in memory and merged into the child process environment.</div>
+                  <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">3 · Execute &amp; propagate</span>Your command inherits stdout/stderr and exit code. Nexora itself never prints secret values and does not write a local .env file for <code className="font-mono">run</code>.</div>
                 </CardContent>
               </Card>
-              <Card className="bg-muted/30">
-                <CardContent className="p-4">
-                  <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold"><Check className="h-3.5 w-3.5 text-success" /> Security rules for pipelines</div>
-                  <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                    <li>• Use <span className="font-medium text-foreground">sync:read</span> tokens bound to a single environment for deployments.</li>
-                    <li>• Keep tokens in your CI provider&apos;s masked secret store, never in YAML or logs.</li>
-                    <li>• Rotate tokens on a schedule and revoke immediately if a job is compromised.</li>
-                    <li>• Never run with shell tracing enabled around <code className="font-mono">nexora run</code>.</li>
-                  </ul>
-                </CardContent>
-              </Card>
-            </div>
-
-            <Card className="overflow-hidden">
-              <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2.5">
-                <span className="font-mono text-[11px] text-muted-foreground">{provider.filename}</span>
-                <CopyButton value={provider.code} variant="outline" size="sm" label="Copy snippet" toastLabel="Snippet copied" />
-              </div>
-              <pre className="max-h-[560px] overflow-auto bg-[#0b0b0e] p-4 font-mono text-[11.5px] leading-relaxed text-neutral-300">
-                <code>{provider.code}</code>
-              </pre>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">How nexora run works</CardTitle>
-              <CardDescription className="text-xs">One mechanism works across every CI provider.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 text-xs leading-relaxed text-muted-foreground md:grid-cols-3">
-              <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">1 · Authenticate</span>The CLI sends <code className="font-mono">NEXORA_TOKEN</code> as a bearer token over TLS with certificate validation. The token must carry <code className="font-mono">sync:read</code> and be bound to the environment.</div>
-              <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">2 · Fetch minimally</span>The CLI downloads the environment snapshot only if the ETag changed. Values are kept in memory and merged into the child process environment.</div>
-              <div className="rounded-md border bg-background/60 p-3"><span className="mb-1 block font-medium text-foreground">3 · Execute &amp; propagate</span>Your command inherits stdout/stderr and exit code. Nexora itself never prints secret values and does not write a local .env file for <code className="font-mono">run</code>.</div>
-            </CardContent>
-          </Card>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="webhooks" className="space-y-4">

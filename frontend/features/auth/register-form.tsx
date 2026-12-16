@@ -117,7 +117,7 @@ export function RegisterForm() {
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="name">Full name</Label>
-          <Input id="name" autoComplete="name" placeholder="Alex Morgan" aria-invalid={!!errors.name} {...register("name")} />
+          <Input id="name" autoComplete="name" placeholder="Your full name" aria-invalid={!!errors.name} {...register("name")} />
           {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
         </div>
         <div className="space-y-1.5">
@@ -128,7 +128,7 @@ export function RegisterForm() {
         {!isInvite ? (
           <div className="space-y-1.5">
             <Label htmlFor="organizationName">Organization name</Label>
-            <Input id="organizationName" autoComplete="organization" placeholder="Acme Engineering" aria-invalid={!!errors.organizationName} {...register("organizationName")} />
+            <Input id="organizationName" autoComplete="organization" placeholder="Organization name" aria-invalid={!!errors.organizationName} {...register("organizationName")} />
             {errors.organizationName ? <p className="text-xs text-destructive">{errors.organizationName.message}</p> : null}
           </div>
         ) : null}

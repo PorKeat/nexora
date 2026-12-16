@@ -88,7 +88,7 @@ export function CreateOrganizationDialog({
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="new-org-name">Organization name</Label>
-            <Input id="new-org-name" placeholder="Acme Engineering" autoFocus {...register("name")} aria-invalid={!!errors.name} />
+            <Input id="new-org-name" placeholder="Organization name" autoFocus {...register("name")} aria-invalid={!!errors.name} />
             {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
           </div>
           <DialogFooter>

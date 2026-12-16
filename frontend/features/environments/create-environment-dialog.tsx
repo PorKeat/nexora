@@ -92,12 +92,12 @@ export function CreateEnvironmentDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="env-name">Name</Label>
-              <Input id="env-name" placeholder="QA / Preview" autoFocus aria-invalid={!!errors.name} {...register("name")} />
+              <Input id="env-name" placeholder="Environment name" autoFocus aria-invalid={!!errors.name} {...register("name")} />
               {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="env-slug">Slug <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="env-slug" placeholder="qa" className="font-mono text-[13px]" aria-invalid={!!errors.slug} {...register("slug")} />
+              <Input id="env-slug" placeholder="environment-slug" className="font-mono text-[13px]" aria-invalid={!!errors.slug} {...register("slug")} />
               {errors.slug ? <p className="text-xs text-destructive">{errors.slug.message}</p> : null}
             </div>
             <div className="space-y-1.5">

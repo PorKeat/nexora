@@ -105,12 +105,12 @@ export function CreateProjectDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="project-name">Project name</Label>
-              <Input id="project-name" placeholder="Payments API" autoFocus aria-invalid={!!errors.name} {...register("name")} />
+              <Input id="project-name" placeholder="Project name" autoFocus aria-invalid={!!errors.name} {...register("name")} />
               {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="project-slug">Slug <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="project-slug" placeholder="payments-api" className="font-mono text-[13px]" aria-invalid={!!errors.slug} {...register("slug")} />
+              <Input id="project-slug" placeholder="project-slug" className="font-mono text-[13px]" aria-invalid={!!errors.slug} {...register("slug")} />
               {errors.slug ? <p className="text-xs text-destructive">{errors.slug.message}</p> : null}
             </div>
             <div className="space-y-1.5">

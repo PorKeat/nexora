@@ -139,7 +139,7 @@ function CreateTokenDialog({
           <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
             <div className="space-y-1.5">
               <Label htmlFor="token-name">Token name</Label>
-              <Input id="token-name" placeholder="GitHub Actions — production deploy" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+              <Input id="token-name" placeholder="Token name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="token-days">Expires in (days)</Label>

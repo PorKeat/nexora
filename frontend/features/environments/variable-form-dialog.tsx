@@ -210,7 +210,7 @@ export function VariableFormDialog({
           <div className="grid gap-4 sm:grid-cols-[1.25fr_0.75fr]">
             <div className="space-y-1.5">
               <Label htmlFor="var-key">Variable name</Label>
-              <Input id="var-key" placeholder="DATABASE_URL" autoFocus={mode === "create"} className="font-mono text-[13px]" autoCapitalize="characters" spellCheck={false} aria-invalid={!!errors.key} {...register("key")} />
+              <Input id="var-key" placeholder="VARIABLE_NAME" autoFocus={mode === "create"} className="font-mono text-[13px]" autoCapitalize="characters" spellCheck={false} aria-invalid={!!errors.key} {...register("key")} />
               {errors.key ? <p className="text-xs text-destructive">{errors.key.message}</p> : <p className="text-[11px] text-muted-foreground">Letters, digits, and underscores. Standard .env syntax.</p>}
             </div>
             <div className="space-y-1.5">
@@ -256,7 +256,7 @@ export function VariableFormDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="var-tags">Tags <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="var-tags" placeholder="database, billing" aria-invalid={!!errors.tags} {...register("tags")} />
+              <Input id="var-tags" placeholder="tag-one, tag-two" aria-invalid={!!errors.tags} {...register("tags")} />
               {errors.tags ? <p className="text-xs text-destructive">{errors.tags.message}</p> : null}
             </div>
             <div className="space-y-1.5">

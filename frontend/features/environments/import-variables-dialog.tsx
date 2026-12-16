@@ -182,7 +182,7 @@ export function ImportVariablesDialog({
               rows={10}
               spellCheck={false}
               className="font-mono text-[12.5px] leading-relaxed"
-              placeholder={format === "env" ? '# Paste .env content\nDATABASE_HOST=postgres.internal\nDATABASE_URL="postgres://user:pass@host/db"' : format === "json" ? '{\n  "DATABASE_HOST": "postgres.internal"\n}' : "DATABASE_HOST: postgres.internal"}
+              placeholder={format === "env" ? '# Paste .env content\nKEY=value' : format === "json" ? '{\n  "KEY": "value"\n}' : "KEY: value"}
               value={content}
               onChange={(e) => setContent(e.target.value)}
             />
