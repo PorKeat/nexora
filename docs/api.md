@@ -55,6 +55,11 @@ Every response carries `X-Request-Id`. API responses use `Cache-Control: no-stor
 | POST | `/mfa/setup` | session + CSRF | → `{secret, otpauthUri}`. Stores a pending secret encrypted under the master key; expires in 10 minutes. |
 | POST | `/mfa/confirm` | session + CSRF | `{code}` → `{recoveryCodes:[10]}` shown once. |
 | POST | `/mfa/disable` | session + CSRF | `{password, code}` → 204. `code` may be TOTP or unused recovery code. |
+| GET | `/oauth2/providers` | public | `{localEnabled, google, github}` — which sign-in methods are configured. |
+| GET | `/oauth2/{provider}` | public | `provider` = `google` or `github`; optional `?next=/app/...` or `/invite/...`. Sets a signed, HttpOnly `nexora_oauth_state` cookie (10 min, SameSite=Lax) → 302 to the provider's authorization endpoint. Google uses PKCE (S256). |
+| GET | `/oauth2/callback/{provider}` | public | Provider redirect URI (`${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/{provider}`). Validates state, exchanges code, requires a **verified** Google email or verified GitHub email, links/creates the user, sets session + CSRF cookies → 302 to `next` (default `/app`). Errors redirect to `/login?oauthError=...` (`access_denied`, `invalid_state`, `provider_unavailable`, `email_unavailable`, `email_not_verified`, `oauth_exchange_failed`, `profile_unavailable`, `oauth_failed`, `oauth_account_error`). |
+
+Local password endpoints (`/register`, `/login`, `/cli/login`, `/password`, `/forgot-password`, `/reset-password`, `/mfa/*`) return 403 `LOCAL_AUTH_DISABLED` when `NEXORA_AUTH_LOCAL_ENABLED=false`; OAuth, `/me`, `/sessions`, `/profile`, and logout remain available. OAuth-created accounts have an unguessable random local password hash, so password login never succeeds for them. Linking an existing local account happens only when the provider returns the same verified email.
 
 `MeView = {user: UserView, organizations: OrgMembershipView[]}`. Session lifetime is the minimum `sessionDurationHours` across the user's organizations (default 168 h), fixed at login.
 

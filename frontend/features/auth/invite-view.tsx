@@ -7,10 +7,12 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Building2, Clock, Mail, ShieldCheck, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AuthError, AuthNotice, AuthShell } from "@/features/auth/auth-shell";
+import { AuthDivider, OAuthButtons } from "@/features/auth/oauth-buttons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/feedback";
 import { apiFetch, ApiError, errorMessage } from "@/lib/api";
+import { hasOAuthProvider, useAuthProviders } from "@/lib/auth-config";
 import { useAuth } from "@/lib/auth";
 import { formatDate, titleCase } from "@/lib/utils";
 import type { InvitationPublic, OrgMembership } from "@/types/api";
@@ -20,6 +22,10 @@ export function InviteView() {
   const token = params.token;
   const router = useRouter();
   const { me, isLoading: authLoading, refresh, logout } = useAuth();
+  const providersQuery = useAuthProviders();
+  const providers = providersQuery.data;
+  const localEnabled = providers?.localEnabled ?? false;
+  const nextPath = `/invite/${token}`;
   const [accepting, setAccepting] = React.useState(false);
   const [acceptError, setAcceptError] = React.useState<string | null>(null);
 
@@ -123,16 +129,29 @@ export function InviteView() {
 
           {!me ? (
             <div className="space-y-3">
-              <Button asChild className="w-full" size="lg">
-                <Link href={`/register?invite=${encodeURIComponent(token)}`}>
-                  Create an account to join <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-              <Button asChild variant="outline" className="w-full">
-                <Link href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}>I already have an account</Link>
-              </Button>
+              {providers && hasOAuthProvider(providers) ? (
+                <>
+                  <OAuthButtons providers={providers} nextPath={nextPath} />
+                  {localEnabled ? <AuthDivider label="or continue with email" /> : null}
+                </>
+              ) : null}
+              {(!providers || localEnabled) ? (
+                <>
+                  <Button asChild className="w-full" size="lg">
+                    <Link href={`/register?invite=${encodeURIComponent(token)}`}>
+                      Create an account to join <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" className="w-full">
+                    <Link href={`/login?next=${encodeURIComponent(nextPath)}`}>I already have an account</Link>
+                  </Button>
+                </>
+              ) : null}
+              {providers && !localEnabled && !hasOAuthProvider(providers) ? (
+                <AuthError message="No sign-in method is configured. Ask an organization admin to enable a provider." />
+              ) : null}
               <p className="text-center text-xs text-muted-foreground">
-                Sign in first if you already have an Nexora account for {invite.email}.
+                Use the email address this invitation was sent to ({invite.email}) when signing in.
               </p>
             </div>
           ) : emailMatches ? (

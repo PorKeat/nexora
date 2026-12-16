@@ -62,6 +62,10 @@ public class SecurityConfig {
                             "/api/v1/auth/cli/login",
                             "/api/v1/auth/forgot-password",
                             "/api/v1/auth/reset-password").permitAll();
+                    auth.requestMatchers(HttpMethod.GET,
+                            "/api/v1/auth/oauth2/providers",
+                            "/api/v1/auth/oauth2/*",
+                            "/api/v1/auth/oauth2/callback/*").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/invitations/*").permitAll();
                     auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
                     if (properties.getMetrics().isPublicEndpoint()) {

@@ -6,12 +6,13 @@
 |---|---|---|---|
 | Backend unit | `cd backend && ./gradlew test` | Dotenv parser/formatter rules, validation, master keyring loading/rotation id semantics, rate-limit filter | 10 tests, pass |
 | Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation | 7 end-to-end flows, pass (~14 s) |
+| OAuth integration | same (`OAuthIntegrationTest`, local mock Google/GitHub HTTP provider) | Provider discovery, Google PKCE + state cookie, account creation/reuse/linking, GitHub verified-email fallback, state tamper/error redirects, social-only local-auth blocking | 6 tests, pass |
 | Frontend static | `cd frontend && npm run lint && npm run typecheck && npm run build` | ESLint (next/core-web-vitals + TS), TypeScript 5.9 strict (`noUncheckedIndexedAccess`, no `any` in app code), production Next.js build of every route | pass, all routes built (8 public pages prerendered; `/` and all `/app/**` routes dynamic) |
 | CLI | `cd cli && go vet ./... && go test ./... -count=1` | 109 tests across `api`, `config`, `env`, `diff`, `sync`, `cli` packages using in-memory HTTP fakes and `httptest` servers | pass |
 | CLI cross-build | `cd cli && make cross` | Static `CGO_ENABLED=0` builds for linux/darwin/windows × amd64/arm64 | pass |
 | CI workflow | `.github/workflows/ci.yml` | Runs all of the above + Compose config validation + `kubectl kustomize deploy/k8s` | defined |
 
-Total backend tests: **17** (10 unit + 7 integration). No test relies on a live external service other than Docker for Testcontainers. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
+Total backend tests: **23** (10 unit + 7 integration + 6 OAuth integration). No test relies on a live external service other than Docker for Testcontainers; OAuth tests use a local mock Google/GitHub HTTP provider. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
 
 ### Backend integration flows (`NexoraIntegrationTest`)
 

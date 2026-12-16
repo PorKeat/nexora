@@ -22,6 +22,8 @@ public interface AuthService {
 
     public SessionIssue login(LoginRequest request);
 
+    public SessionIssue oauthLogin(String provider, String providerSubject, String email, String name);
+
     public CliLoginResponse cliLogin(CliLoginRequest request);
 
     public void logout(AuthPrincipal principal);

@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { useAuthProviders } from "@/lib/auth-config";
 import { useAuth } from "@/lib/auth";
 import { copyToClipboard, formatDate, formatRelative } from "@/lib/utils";
 import type { SessionView, User } from "@/types/api";
@@ -493,14 +494,16 @@ function SessionsCard() {
 
 export default function SettingsPage() {
   const { user } = useAuth();
+  const providersQuery = useAuthProviders();
+  const localEnabled = providersQuery.data?.localEnabled ?? false;
   if (!user) return null;
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="Personal settings" description="Manage your profile, password, multi-factor authentication, and active sessions." />
+      <PageHeader title="Personal settings" description="Manage your profile, sign-in security, multi-factor authentication, and active sessions." />
       <div className="space-y-5">
         <ProfileCard user={user} />
-        <PasswordCard />
-        <MfaCard user={user} />
+        {localEnabled ? <PasswordCard /> : null}
+        {localEnabled ? <MfaCard user={user} /> : null}
         <SessionsCard />
       </div>
     </div>

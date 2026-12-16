@@ -10,10 +10,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { AuthError, AuthNotice, AuthShell } from "@/features/auth/auth-shell";
+import { AuthDivider, OAuthButtons } from "@/features/auth/oauth-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/feedback";
 import { apiFetch, ApiError, errorMessage } from "@/lib/api";
+import { hasOAuthProvider, useAuthProviders } from "@/lib/auth-config";
 import type { Me } from "@/types/api";
 
 function passwordIssues(password: string): string[] {
@@ -50,6 +53,10 @@ export function RegisterForm() {
   const queryClient = useQueryClient();
   const inviteToken = searchParams.get("invite");
   const isInvite = Boolean(inviteToken);
+  const providersQuery = useAuthProviders();
+  const providers = providersQuery.data;
+  const localEnabled = providers?.localEnabled ?? false;
+  const oauthNextPath = isInvite ? `/invite/${inviteToken}` : "/app";
   const [formError, setFormError] = React.useState<string | null>(null);
   const [showPassword, setShowPassword] = React.useState(false);
 
@@ -97,6 +104,47 @@ export function RegisterForm() {
     }
   }
 
+  if (providersQuery.isLoading) {
+    return (
+      <AuthShell>
+        <div className="mb-6">
+          <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{isInvite ? "Accept your invitation" : "Create your account"}</h1>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">Checking sign-in options…</p>
+        </div>
+        <div className="space-y-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (!localEnabled) {
+    return (
+      <AuthShell>
+        <div className="mb-6">
+          <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{isInvite ? "Accept your invitation" : "Create your account"}</h1>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">
+            {isInvite
+              ? "Continue with Google or GitHub using the invited email address to join your team."
+              : "Continue with Google or GitHub — your Nexora account is created automatically."}
+          </p>
+        </div>
+        {providers && hasOAuthProvider(providers) ? (
+          <OAuthButtons providers={providers} nextPath={oauthNextPath} />
+        ) : (
+          <AuthError message="No sign-in method is configured. Add Google or GitHub OAuth credentials, or enable local sign-in." />
+        )}
+        <p className="mt-5 text-center text-[13px] text-muted-foreground">
+          Already have an account?{" "}
+          <Link href={isInvite ? `/login?next=${encodeURIComponent(oauthNextPath)}` : "/login"} className="font-medium text-foreground underline-offset-4 hover:underline">
+            Sign in
+          </Link>
+        </p>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell>
       <div className="mb-6">
@@ -107,6 +155,13 @@ export function RegisterForm() {
             : "Set up your organization and start syncing environments."}
         </p>
       </div>
+
+      {providers && hasOAuthProvider(providers) ? (
+        <>
+          <OAuthButtons providers={providers} nextPath={oauthNextPath} />
+          <AuthDivider label="or sign up with email" />
+        </>
+      ) : null}
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         {formError ? <AuthError message={formError} /> : null}

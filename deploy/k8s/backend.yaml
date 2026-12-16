@@ -53,6 +53,22 @@ spec:
                 secretKeyRef:
                   name: nexora-secrets
                   key: NEXORA_MASTER_KEY
+            # Optional social sign-in. Create OAuth apps and put the secrets in nexora-secrets:
+            #   NEXORA_GOOGLE_CLIENT_SECRET, NEXORA_GITHUB_CLIENT_SECRET
+            # Set NEXORA_AUTH_LOCAL_ENABLED=false in nexora-config for social-only login,
+            # and add NEXORA_GOOGLE_CLIENT_ID / NEXORA_GITHUB_CLIENT_ID there.
+            - name: NEXORA_GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_GOOGLE_CLIENT_SECRET
+                  optional: true
+            - name: NEXORA_GITHUB_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_GITHUB_CLIENT_SECRET
+                  optional: true
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

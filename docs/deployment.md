@@ -106,8 +106,11 @@ For local non-Docker dev set `NEXORA_APP_URL=http://localhost:<your-frontend-por
 | `NEXORA_MASTER_KEYS_FILE` | — | File containing the same comma-separated keyring. Takes precedence over `NEXORA_MASTER_KEYS` when both are set. |
 | `NEXORA_MASTER_KEY_FILE` | — | File containing one base64 master key. |
 | `NEXORA_ACTIVE_MASTER_KEY_ID` | single key id | Required (or single-key default) id in the keyring used to wrap new/re-wrapped DEKs. |
-| `NEXORA_APP_URL` | `http://localhost:3000` | Public dashboard origin (used in invite/reset links and CORS). Must match browser origin. |
+| `NEXORA_APP_URL` | `http://localhost:3000` | Public dashboard origin (used in invite/reset links, OAuth callback URLs and CORS). Must match browser origin. |
 | `NEXORA_CORS_ORIGINS` | `http://localhost:3000` | Comma-separated extra allowed origins. The default same-origin proxy architecture does not need CORS. |
+| `NEXORA_AUTH_LOCAL_ENABLED` | `true` | Keep `true` for local password fallback, or `false` for social-only login (hides local form; disables local register/login/reset/MFA APIs). |
+| `NEXORA_GOOGLE_CLIENT_ID` / `NEXORA_GOOGLE_CLIENT_SECRET` | — | Google OAuth web client. Authorized redirect URI: `${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/google`. Enables **Continue with Google** when both are set. |
+| `NEXORA_GITHUB_CLIENT_ID` / `NEXORA_GITHUB_CLIENT_SECRET` | — | GitHub OAuth App. Authorization callback URL: `${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/github`. Requests `read:user user:email` and requires a verified email. |
 | `NEXORA_COOKIE_SECURE` | `false` | **`true` in production** (HTTPS only cookies + HSTS header). |
 | `NEXORA_EXPOSE_RESET_TOKEN` | `true` (base) / `false` (prod profile) | Must be `false` in production; reset links then rely on an email adapter (not included) or admin-assisted reset process. |
 | `NEXORA_WEBHOOKS_ALLOW_HTTP` | `true` (base) / `false` (prod profile) | `false` in production: HTTPS webhook endpoints only. |

@@ -15,10 +15,12 @@ import com.nexora.auth.dto.AuthDtos.SessionList;
 import com.nexora.auth.dto.AuthDtos.SessionView;
 import com.nexora.auth.dto.AuthDtos.UserView;
 import com.nexora.auth.entity.MfaRecoveryCode;
+import com.nexora.auth.entity.OAuthIdentity;
 import com.nexora.auth.entity.PasswordResetToken;
 import com.nexora.auth.entity.Session;
 import com.nexora.auth.entity.User;
 import com.nexora.auth.repository.MfaRecoveryCodeRepository;
+import com.nexora.auth.repository.OAuthIdentityRepository;
 import com.nexora.auth.repository.PasswordResetTokenRepository;
 import com.nexora.auth.repository.SessionRepository;
 import com.nexora.auth.repository.UserRepository;
@@ -64,6 +66,7 @@ public class AuthServiceImpl implements AuthService {
     private static final String RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
     private static final String EMAIL_PATTERN = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
     private final UserRepository userRepository;
+    private final OAuthIdentityRepository oauthIdentityRepository;
     private final SessionRepository sessionRepository;
     private final PasswordResetTokenRepository resetTokenRepository;
     private final MfaRecoveryCodeRepository recoveryCodeRepository;
@@ -83,6 +86,7 @@ public class AuthServiceImpl implements AuthService {
     private final String dummyHash;
 
     public AuthServiceImpl(UserRepository userRepository,
+                           OAuthIdentityRepository oauthIdentityRepository,
                            SessionRepository sessionRepository,
                            PasswordResetTokenRepository resetTokenRepository,
                            MfaRecoveryCodeRepository recoveryCodeRepository,
@@ -97,6 +101,7 @@ public class AuthServiceImpl implements AuthService {
                            AppProperties properties,
                            Clock clock) {
         this.userRepository = userRepository;
+        this.oauthIdentityRepository = oauthIdentityRepository;
         this.sessionRepository = sessionRepository;
         this.resetTokenRepository = resetTokenRepository;
         this.recoveryCodeRepository = recoveryCodeRepository;
@@ -211,6 +216,76 @@ public class AuthServiceImpl implements AuthService {
         auditService.record(actor, primaryOrganizationId(user.getId()), null, null, "LOGIN_SUCCESS", "session", user.getId(),
                 Map.of("method", method));
         return issue;
+    }
+
+    @Override
+    @Transactional
+    public SessionIssue oauthLogin(String provider, String providerSubject, String email, String name) {
+        String normalizedProvider = provider == null ? "" : provider.trim().toLowerCase(Locale.ROOT);
+        if (!normalizedProvider.equals("google") && !normalizedProvider.equals("github")) {
+            throw ApiException.unprocessable("UNSUPPORTED_OAUTH_PROVIDER", "Unsupported sign-in provider");
+        }
+        if (providerSubject == null || providerSubject.isBlank() || providerSubject.length() > 255) {
+            throw ApiException.unprocessable("INVALID_OAUTH_SUBJECT", "The sign-in provider returned an invalid account identifier");
+        }
+        String normalizedEmail = normalizeEmail(email);
+        String displayName = oauthDisplayName(name, normalizedEmail);
+        Instant now = clock.instant();
+        OAuthIdentity identity = oauthIdentityRepository
+                .findByProviderAndProviderSubject(normalizedProvider, providerSubject.trim())
+                .orElse(null);
+        User user;
+        boolean created = false;
+        if (identity != null) {
+            user = userRepository.findById(identity.getUserId())
+                    .orElseThrow(() -> ApiException.unauthorized("OAUTH_ACCOUNT_UNAVAILABLE", "The linked account is no longer available"));
+            identity.setEmail(normalizedEmail);
+            identity.setLastLoginAt(now);
+            oauthIdentityRepository.save(identity);
+        } else {
+            user = userRepository.findByEmail(normalizedEmail).orElse(null);
+            if (user == null) {
+                user = new User();
+                user.setId(UUID.randomUUID());
+                user.setEmail(normalizedEmail);
+                user.setName(displayName);
+                // OAuth-only accounts receive an unguessable local password hash so password login never succeeds.
+                user.setPasswordHash(passwordEncoder.encode(Hashes.randomToken(48)));
+                user.setCreatedAt(now);
+                user.setUpdatedAt(now);
+                user = userRepository.saveAndFlush(user);
+                created = true;
+            }
+            OAuthIdentity linked = new OAuthIdentity();
+            linked.setId(UUID.randomUUID());
+            linked.setUserId(user.getId());
+            linked.setProvider(normalizedProvider);
+            linked.setProviderSubject(providerSubject.trim());
+            linked.setEmail(normalizedEmail);
+            linked.setCreatedAt(now);
+            linked.setLastLoginAt(now);
+            oauthIdentityRepository.save(linked);
+        }
+        user.setLastLoginAt(now);
+        userRepository.save(user);
+        SessionIssue issue = issueSession(user, now);
+        Actor actor = RequestMeta.actor(user.getId(), user.getEmail(), user.getName());
+        String method = "oauth_" + normalizedProvider;
+        if (created) {
+            auditService.record(actor, null, null, null, "REGISTERED", "user", user.getId(), Map.of("method", method));
+        }
+        auditService.record(actor, primaryOrganizationId(user.getId()), null, null, "LOGIN_SUCCESS", "session", user.getId(),
+                Map.of("method", method));
+        return issue;
+    }
+
+    private static String oauthDisplayName(String name, String email) {
+        String trimmed = name == null ? "" : name.trim().replaceAll("\\s+", " ");
+        if (trimmed.isEmpty()) {
+            int at = email.indexOf('@');
+            trimmed = at > 0 ? email.substring(0, at) : email;
+        }
+        return trimmed.length() > 120 ? trimmed.substring(0, 120) : trimmed;
     }
 
     @Override

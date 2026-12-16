@@ -103,7 +103,7 @@ External KEK (env / secret file, active id + optional old ids)
 
 ## 4. Application security controls
 
-- **Authentication**: BCrypt(12); generic invalid-credential errors; account-enumeration-safe forgot-password; optional TOTP MFA; short-lived reset tokens; session expiration configured per organization (`session_duration_hours`, default 168 h), absolute expiry enforced server-side.
+- **Authentication**: Google + GitHub OAuth 2.0 authorization code flow (HMAC-signed state cookie, 10-minute TTL, PKCE S256 for Google, verified email required, no implicit flow); local fallback uses BCrypt(12) for OAuth-created accounts with unguessable random hashes so password login never succeeds for them; generic invalid-credential errors; account-enumeration-safe forgot-password; optional TOTP MFA for local accounts; short-lived reset tokens; session expiration configured per organization (`session_duration_hours`, default 168 h), absolute expiry enforced server-side. Local password endpoints can be disabled with `NEXORA_AUTH_LOCAL_ENABLED=false`.
 - **Sessions**: opaque tokens; hashed at rest; per-session revocation; all other sessions revoked on password change; cookies `HttpOnly`/`SameSite=Strict`/`Secure` in production.
 - **CSRF**: double-submit cookie/header verification on all cookie-authenticated unsafe methods. Bearer tokens are not sent automatically by browsers, so they are exempt.
 - **XSS**: React escapes output by default; no `dangerouslySetInnerHTML` on user data; API returns JSON; strict Content-Security-Policy style headers are configured at ingress/Next.js including `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`; `HttpOnly` cookies keep sessions out of JavaScript.

@@ -60,10 +60,25 @@ nexora:
     session-name: nexora_session
     csrf-name: nexora_csrf
   auth:
+    local-enabled: ${NEXORA_AUTH_LOCAL_ENABLED:true}
     expose-reset-token: ${NEXORA_EXPOSE_RESET_TOKEN:true}
     reset-token-ttl-minutes: 30
     invitation-ttl-hours: 168
     cli-token-ttl-days: 30
+    oauth:
+      google:
+        client-id: ${NEXORA_GOOGLE_CLIENT_ID:}
+        client-secret: ${NEXORA_GOOGLE_CLIENT_SECRET:}
+        authorization-uri: https://accounts.google.com/o/oauth2/v2/auth
+        token-uri: https://oauth2.googleapis.com/token
+        user-info-uri: https://openidconnect.googleapis.com/v1/userinfo
+      github:
+        client-id: ${NEXORA_GITHUB_CLIENT_ID:}
+        client-secret: ${NEXORA_GITHUB_CLIENT_SECRET:}
+        authorization-uri: https://github.com/login/oauth/authorize
+        token-uri: https://github.com/login/oauth/access_token
+        user-info-uri: https://api.github.com/user
+        emails-uri: https://api.github.com/user/emails
   crypto:
     master-key: ${NEXORA_MASTER_KEY:}
     master-key-id: ${NEXORA_MASTER_KEY_ID:mk-1}

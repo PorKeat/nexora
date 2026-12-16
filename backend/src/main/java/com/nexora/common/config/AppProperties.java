@@ -30,10 +30,30 @@ public class AppProperties {
     @Getter
     @Setter
     public static class Auth {
+        private boolean localEnabled = true;
         private boolean exposeResetToken = false;
         private long resetTokenTtlMinutes = 30;
         private long invitationTtlHours = 168;
         private long cliTokenTtlDays = 30;
+        private OAuth oauth = new OAuth();
+
+        @Getter
+        @Setter
+        public static class OAuth {
+            private Provider google = new Provider();
+            private Provider github = new Provider();
+        }
+
+        @Getter
+        @Setter
+        public static class Provider {
+            private String clientId = "";
+            private String clientSecret = "";
+            private String authorizationUri = "";
+            private String tokenUri = "";
+            private String userInfoUri = "";
+            private String emailsUri = "";
+        }
     }
 
     @Getter

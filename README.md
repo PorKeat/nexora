@@ -23,7 +23,7 @@ Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle
 - **Team collaboration** — organizations, invitations, project memberships, org roles (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`), project roles (`ADMIN`, `DEVELOPER`, `VIEWER`), and per-environment access and reveal policies.
 - **Governance** — append-only audit log (auth, reveals, exports, sync pulls/pushes, changes, key rotations), in-app notifications, secret-reveal/export alerts, signed webhooks with SSRF guardrails.
 - **CI/CD ready** — scoped, expiring, revocable API tokens, `nexora run --env production -- <command>` injection without writing `.env`, documented GitHub Actions / GitLab / Jenkins / Docker / Kubernetes / Argo CD recipes.
-- **Built-in auth & security** — local accounts, BCrypt(12), opaque hashed sessions with HttpOnly/SameSite=Strict cookies, CSRF protection, optional TOTP MFA with recovery codes, password reset, session management, rate limiting, security headers, strict validation, permission checks on every endpoint.
+- **Auth & security** — Google and GitHub OAuth 2.0 sign-in (authorization code + state cookie + PKCE for Google, verified email required), with local accounts kept as a configurable fallback (`NEXORA_AUTH_LOCAL_ENABLED`). BCrypt(12), opaque hashed sessions with HttpOnly/SameSite=Strict cookies, CSRF protection, optional TOTP MFA with recovery codes for local accounts, password reset, session management, rate limiting, security headers, strict validation, permission checks on every endpoint.
 - **Operations-minded** — health probes, optional Prometheus metrics, Flyway migrations, transactional DEK rotation, documented KEK re-wrap and backup/restore runbooks, Dockerfiles, Docker Compose, Kubernetes manifests, CI pipeline.
 
 Non-negotiable scope: **the first working deployment requires only Nexora + PostgreSQL**. No Redis, Vault, Keycloak, Kafka, SMTP, or monitoring stack is required. External OIDC, external KMS/Vault, Redis, and email are optional future adapters.
@@ -89,6 +89,9 @@ chmod 600 .env
 #   NEXORA_EXPOSE_RESET_TOKEN=true
 #   NEXORA_WEBHOOKS_ALLOW_HTTP=true
 #   NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS=true
+#   NEXORA_AUTH_LOCAL_ENABLED=true
+#   NEXORA_GOOGLE_CLIENT_ID=... / NEXORA_GOOGLE_CLIENT_SECRET=...   (optional)
+#   NEXORA_GITHUB_CLIENT_ID=... / NEXORA_GITHUB_CLIENT_SECRET=...   (optional)
 
 docker compose up -d --build
 docker compose ps
@@ -96,6 +99,22 @@ curl -fsS http://localhost:8080/actuator/health/readiness
 ```
 
 Open **http://localhost:3000** (or your `FRONTEND_PORT`), click **Create an account**, and create your organization. The first user becomes its `OWNER`. There is no default admin account or password.
+
+### Google and GitHub sign-in (optional)
+
+1. Create an OAuth client in Google Cloud (Web application) and/or a GitHub OAuth App.
+2. Add the callback URL (must match `NEXORA_APP_URL` exactly):
+   - Google: `http://localhost:3000/api/v1/auth/oauth2/callback/google` (production: `https://your-domain/api/v1/auth/oauth2/callback/google`)
+   - GitHub: `http://localhost:3000/api/v1/auth/oauth2/callback/github`
+3. Put the credentials in `.env`:
+   ```dotenv
+   NEXORA_GOOGLE_CLIENT_ID=...
+   NEXORA_GOOGLE_CLIENT_SECRET=...
+   NEXORA_GITHUB_CLIENT_ID=...
+   NEXORA_GITHUB_CLIENT_SECRET=...
+   ```
+4. Restart the backend. **Continue with Google** / **Continue with GitHub** buttons appear automatically. New OAuth users are created on first sign-in (matching a verified Google email or a verified GitHub email); existing local accounts are linked automatically when the verified email matches.
+5. To make the deployment **social-only**, set `NEXORA_AUTH_LOCAL_ENABLED=false`; this hides the email/password form and disables local register/login/password-reset/MFA endpoints. CLI users then authenticate with scoped `NEXORA_TOKEN` API tokens created in the dashboard.
 
 ### Build and use the CLI
 
@@ -196,7 +215,7 @@ New projects default to Development and Staging (`OPEN` / dev reveal) and Produc
 ## Testing & verification
 
 ```bash
-# Backend: 17 tests (unit + Testcontainers PostgreSQL integration, ~14s)
+# Backend: 23 tests (unit + Testcontainers integration incl. mocked Google/GitHub OAuth provider)
 cd backend && ./gradlew --no-daemon build
 
 # Frontend: lint, strict typecheck, production build
@@ -269,12 +288,12 @@ Observed variance: an earlier concurrent-pull run showed p95 181 ms under DB row
 
 ## Deliberate limitations & next steps
 
-- **Built-in auth is the default.** OIDC/Keycloak is an extension seam, not implemented or required. Email delivery (SMTP) is not included: invitations are shared via one-time links, and password reset exposes a dev-only link when `NEXORA_EXPOSE_RESET_TOKEN=true`; production deployments need an email adapter or admin-assisted reset process.
+- **Local auth enabled by default; social sign-in optional.** Google and GitHub OAuth are built in and can be made the only sign-in method with `NEXORA_AUTH_LOCAL_ENABLED=false`; local password accounts remain the self-hosted break-glass fallback. OIDC/Keycloak federation is not included. Email delivery (SMTP) is not included: invitations are shared via one-time links, and password reset exposes a dev-only link when `NEXORA_EXPOSE_RESET_TOKEN=true`; production deployments need an email adapter or admin-assisted reset process.
 - **No zero-knowledge claim.** See security docs; the server must decrypt to sync, compare, reveal, and rotate.
 - **Rate limiting and DEK cache are per-process.** The modular monolith is stateless for sessions/data and scales horizontally, but strict global rate limits would need ingress limits or a distributed limiter adapter.
 - **Webhook delivery is in-process after commit** with up to 3 attempts; delivery rows are durable, but a crash between commit and execution leaves a `PENDING` row for operator inspection. Retry scheduling/outbox workers are a future enhancement.
 - **Secret rotation does not erase history.** Old values remain encrypted in snapshots for rollback; after a credential compromise, rotate upstream and avoid rolling back across the compromised value (details in operations.md).
-- **Optional future adapters**: external KMS/Vault/HSM, OIDC/Keycloak SSO, Redis-backed rate limiting/cache, SMTP/email notifications, OAuth CI provider connections, Helm chart, automated browser E2E suite.
+- **Optional future adapters**: external KMS/Vault/HSM, OIDC/Keycloak SSO, Redis-backed rate limiting/cache, SMTP/email notifications, OAuth device-flow CLI login for social-only deployments, Helm chart, automated browser E2E suite.
 - **No license file is included**; add one before redistribution.
 
 ---
