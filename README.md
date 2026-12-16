@@ -1,5 +1,289 @@
-# Nexora
+<p align="center">
+  <img src="docs/brand/nexora-logo.png" alt="Nexora" width="560" />
+</p>
 
-Self-hosted environment configuration and secrets management platform (work in progress).
+<h1 align="center">Nexora</h1>
 
-Built with Spring Boot, Next.js, Go and PostgreSQL.
+<p align="center"><strong>Create once. Manage centrally. Synchronize everywhere.</strong></p>
+
+Nexora is a self-hosted environment configuration and secrets management platform for engineering teams. It replaces scattered `.env` files and chat-pasted credentials with one encrypted, versioned, permissioned source of truth — while developers keep their local `.env` workflow and CI pipelines pull values safely at deploy time.
+
+Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle** backend, **Next.js + TypeScript** dashboard, and a **Go + Cobra** cross-platform CLI. PostgreSQL is the only required stateful dependency.
+
+![Nexora landing page](docs/screenshots/landing.png)
+
+---
+
+## What it does
+
+- **Central environment variables** across Development, Staging, Production, Testing, or custom environments with descriptions, tags, value types, tags, and rotation reminders.
+- **Real secret protection** — AES-256-GCM envelope encryption with per-organization data keys (DEKs) wrapped by an external master key (KEK). Secret plaintext is never stored in PostgreSQL. Masked by default; reveal is a separate, audited permission.
+- **Versioning and rollback** — every change creates an immutable snapshot + per-variable change records under a row lock. Roll back to any version as a new version; historical secret values stay masked in version views.
+- **Fast, conflict-safe sync** — `nexora pull`, `push`, `status`, `diff`, `env`, `projects`, `run`. ETag/304 pulls skip unchanged data; pushes send a hash-only plan first, then upload only changed values. Concurrent edits are rejected with `409 VERSION_CONFLICT` instead of overwriting.
+- **Team collaboration** — organizations, invitations, project memberships, org roles (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`), project roles (`ADMIN`, `DEVELOPER`, `VIEWER`), and per-environment access and reveal policies.
+- **Governance** — append-only audit log (auth, reveals, exports, sync pulls/pushes, changes, key rotations), in-app notifications, secret-reveal/export alerts, signed webhooks with SSRF guardrails.
+- **CI/CD ready** — scoped, expiring, revocable API tokens, `nexora run --env production -- <command>` injection without writing `.env`, documented GitHub Actions / GitLab / Jenkins / Docker / Kubernetes / Argo CD recipes.
+- **Built-in auth & security** — local accounts, BCrypt(12), opaque hashed sessions with HttpOnly/SameSite=Strict cookies, CSRF protection, optional TOTP MFA with recovery codes, password reset, session management, rate limiting, security headers, strict validation, permission checks on every endpoint.
+- **Operations-minded** — health probes, optional Prometheus metrics, Flyway migrations, transactional DEK rotation, documented KEK re-wrap and backup/restore runbooks, Dockerfiles, Docker Compose, Kubernetes manifests, CI pipeline.
+
+Non-negotiable scope: **the first working deployment requires only Nexora + PostgreSQL**. No Redis, Vault, Keycloak, Kafka, SMTP, or monitoring stack is required. External OIDC, external KMS/Vault, Redis, and email are optional future adapters.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Dev[Developer browser] -->|HTTPS| FE[Next.js dashboard<br/>UI + /api/v1 proxy]
+    CLI[Go nexora CLI] -->|HTTPS + scoped token| API[Spring Boot modular monolith<br/>Java 25]
+    CI[CI/CD runners] -->|nexora run| API
+    FE -->|internal HTTP| API
+    API -->|JDBC / TLS| PG[(PostgreSQL 17)]
+    API -->|DEK wrap / unwrap| KEK[External master key<br/>env var or mounted secret file]
+```
+
+- **Backend** (`backend/`): Gradle-built Spring Boot 4.2 modular monolith with feature packages (`auth`, `organization`, `projects`, `environments`, `variables`, `secrets`, `synchronization`, `versioning`, `audit`, `notifications`, `integrations`, `tokens`, `dashboard`, `access`, `common`). Each feature follows MVC boundaries (`controller`, `dto`, `entity`, `repository`, `service` interfaces, and `service/impl` implementations). Spring Data JPA with projections/batched aggregates (no N+1 hot paths), pessimistic environment locks for versioned writes, repeatable-read snapshots for consistent pulls.
+- **Dashboard** (`frontend/`): Next.js App Router, TypeScript strict mode, Tailwind CSS, shadcn-style Radix UI primitives, Lucide icons, Framer Motion, React Hook Form + Zod, TanStack Query, Recharts. Runtime same-origin API proxy at `app/api/v1/[...path]/route.ts`.
+- **CLI** (`cli/`): Go + Cobra, single static binary for Linux/macOS/Windows (amd64/arm64). Local `.env` parsing, hashing, diffing, `.env.example` generation, atomic `0600` file writes. Zero secret values ever printed.
+- **Database**: PostgreSQL 17 managed exclusively by Flyway migrations (`V1__init.sql`), UUID primary keys, full constraints/indexes.
+
+Deep dives: [Architecture](docs/architecture.md) · [Security & trust model](docs/security.md) · [Database design](docs/database.md) · [API reference](docs/api.md) · [CLI guide](docs/cli.md) · [ADRs](docs/adr/).
+
+---
+
+## Screenshots
+
+| Dashboard (dark) | Environment variables |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard-dark.png) | ![Environment variables](docs/screenshots/environment-variables.png) |
+
+| Environment comparison | Version history |
+|---|---|
+| ![Compare](docs/screenshots/compare.png) | ![History](docs/screenshots/version-history.png) |
+
+| Security & key management | Dashboard (light) |
+|---|---|
+| ![Security](docs/screenshots/security.png) | ![Dashboard light](docs/screenshots/dashboard-light.png) |
+
+More in [`docs/screenshots/`](docs/screenshots/).
+
+---
+
+## Quick start (Docker Compose)
+
+Prerequisites: Docker with Compose v2, `openssl`, `curl`. Optional for local non-Docker work: Java 25, Gradle 9.9+ (wrapper included), Node 22+, Go 1.24+.
+
+```bash
+git clone <your-repo> nexora && cd nexora
+cp .env.example .env
+
+# Generate strong values and place them into .env:
+openssl rand -base64 32     # NEXORA_MASTER_KEY (exactly 32 bytes, base64)
+openssl rand -base64 24     # POSTGRES_PASSWORD
+chmod 600 .env
+
+# Local evaluation defaults (see .env.example):
+#   NEXORA_COOKIE_SECURE=false
+#   NEXORA_APP_URL=http://localhost:3000
+#   FRONTEND_PORT=3000
+#   NEXORA_EXPOSE_RESET_TOKEN=true
+#   NEXORA_WEBHOOKS_ALLOW_HTTP=true
+#   NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS=true
+
+docker compose up -d --build
+docker compose ps
+curl -fsS http://localhost:8080/actuator/health/readiness
+```
+
+Open **http://localhost:3000** (or your `FRONTEND_PORT`), click **Create an account**, and create your organization. The first user becomes its `OWNER`. There is no default admin account or password.
+
+### Build and use the CLI
+
+```bash
+cd cli
+make build                      # bin/nexora (host platform)
+# or: make cross                # dist/ static binaries: linux/darwin/windows × amd64/arm64
+
+./bin/nexora login --api-url http://localhost:8080
+./bin/nexora projects
+./bin/nexora init --project payments-api --env development
+./bin/nexora pull
+./bin/nexora diff
+./bin/nexora push --message "First CLI push"
+./bin/nexora status
+./bin/nexora env staging
+./bin/nexora run --env staging -- npm run build
+```
+
+`nexora init` writes `.nexora.json` (non-secret metadata, safe to commit), protects `.env` via `.gitignore` inside a git work tree, pulls the environment only when no local `.env` exists, and never overwrites an existing `.env` unless explicitly forced. See [docs/cli.md](docs/cli.md) for the full command reference, sync protocol, conflict resolution, and exit codes.
+
+### Local development without Docker Compose
+
+```bash
+# 1. PostgreSQL only
+docker compose up -d postgres
+
+# 2. Backend
+cd backend
+set -a; source ../.env; set +a
+export NEXORA_DB_URL="jdbc:postgresql://localhost:${POSTGRES_PORT}/${POSTGRES_DB}"
+./gradlew bootRun
+
+# 3. Dashboard (another terminal)
+cd frontend
+npm ci
+BACKEND_URL=http://localhost:8080 npm run dev -- -p 3000
+```
+
+Set `NEXORA_APP_URL` to the dashboard origin you actually open (needed for invitation and reset links).
+
+---
+
+## Using Nexora
+
+### Roles and access
+
+| Org role | Capabilities |
+|---|---|
+| `OWNER` | Everything, including owners, organization settings, security/key operations, project deletion. |
+| `ADMIN` | Manage members, invitations, projects, access policies, tokens, webhooks, audit logs, key rotation. Implicit project `ADMIN` on all projects. |
+| `DEVELOPER` | Create projects (becomes project `ADMIN`), manage variables in accessible environments, reveal secrets where policy allows. Sees only projects they belong to. |
+| `VIEWER` | Read-only access to open environments in projects they belong to. Can never reveal secrets or write. |
+
+Each environment has:
+- **Access mode**: `OPEN` (all project members read; developers/admins write) or `RESTRICTED` (project admins + explicit grants only).
+- **Reveal policy**: `DEVELOPERS` (effective env developers + admins), `ADMINS` (admins only), or `EXPLICIT` (project admins + explicitly granted members with reveal permission).
+
+New projects default to Development and Staging (`OPEN` / dev reveal) and Production (`RESTRICTED` / admin reveal). Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants.
+
+### Secret visibility
+
+- List, history, audit, comparison, notification, and webhook responses never contain secret values.
+- **Reveal** is a separate call (`POST …/variables/{id}/reveal`), requires the reveal capability, auto-hides in the UI after 60 seconds, writes `SECRET_REVEALED` audit metadata, notifies admins, and emits a value-free `secret.revealed` webhook.
+- **Exports** omit secret values unless explicitly requested with reveal permission; full exports are audited and notified.
+- **Version history** shows secret changes as masked flags only. Rollback decrypts snapshots only inside the backend and re-encrypts under the active key.
+- **Push** requires write + reveal capability because hash planning would otherwise be a comparison oracle over secret values.
+
+### Synchronization protocol
+
+1. `nexora push` parses/validates `.env` locally and hashes each value locally.
+2. `POST /sync/environments/{id}/plan` sends `{baseVersion, [{key, sha256(value)}]}` — no values. The server returns `added`, `modified`, `deleted`, `unchanged`, and whether `baseVersion` is stale. This never returns server values.
+3. On `conflict: true`, the CLI refuses and tells the developer to `status`/`diff`/`pull --force` and retry. Nothing is overwritten.
+4. Deletions require interactive confirmation or `--yes`.
+5. `POST /sync/environments/{id}/apply` sends only changed values + deleted keys. The server locks the environment row, re-checks `baseVersion`, applies everything atomically, increments the version, snapshots the full environment, writes audit/notifications/webhooks. Stale writers receive `409 VERSION_CONFLICT` with details.
+
+`nexora pull` sends `If-None-Match`; unchanged environments return `304` with no body. Local un-synced changes cause pull to refuse unless `--force` is given.
+
+### Encryption and keys
+
+- **KEK (master key)**: 256-bit, loaded from `NEXORA_MASTER_KEY(S)` or `*_FILE`; never in PostgreSQL, source control, logs, frontend, CLI, or API responses. Supports a versioned keyring for rotation.
+- **DEK**: 256-bit random per organization, stored only wrapped (AES-256-GCM) in `data_encryption_keys`. Unwrapped DEKs are cached in memory for 10 minutes and zeroed on eviction.
+- **Secret encryption**: AES-256-GCM, random 96-bit nonce, AAD `nexora:v1:{orgId}:{purpose}:{logicalKey}` so ciphertext cannot be transplanted across tenants/names/purposes. MFA TOTP secrets use the KEK directly because they are not org-scoped.
+- **DEK rotation** (`POST /organizations/{id}/security/rotate-dek` or Security page) creates a new active DEK and re-encrypts live secrets, historical snapshots, and webhook signing secrets in one transaction.
+- **KEK rotation** is a documented operator runbook using a multi-key keyring + `POST …/security/rewrap-deks`: add new key, activate it, restart, re-wrap DEKs per org, verify, retire old key. See [docs/operations.md](docs/operations.md).
+
+**Honest trust model:** Nexora is **not zero-knowledge**. The backend decrypts values in memory for authorized operations. A database-only compromise exposes ciphertext, wrapped DEKs, metadata, and non-secret config — not secret values while the KEK remains protected. A backend-host or KEK compromise exposes secrets. Read [docs/security.md](docs/security.md) for the complete analysis.
+
+### API tokens and CI/CD
+
+- Dashboard → **API Tokens**: create `sync:read` and/or `sync:write` tokens, optionally bound to one project and environment, expiring in 1–365 days. The token is shown once and stored as a SHA-256 hash.
+- API tokens can only call sync/CLI endpoints; management endpoints reject them.
+- Removing a user from a project/org or revoking a token takes effect immediately.
+- CI/CD examples (GitHub Actions, GitLab CI/CD, Jenkins, Docker Compose, Kubernetes CronJob, Argo CD PreSync) are in [docs/ci-cd.md](docs/ci-cd.md) and the **Integrations** page.
+
+---
+
+## Testing & verification
+
+```bash
+# Backend: 17 tests (unit + Testcontainers PostgreSQL integration, ~14s)
+cd backend && ./gradlew --no-daemon build
+
+# Frontend: lint, strict typecheck, production build
+cd frontend && npm ci && npm run lint && npm run typecheck && npm run build
+
+# CLI: 109 tests + vet + static cross-compile
+cd cli && go vet ./... && go test ./... -count=1 && make cross
+```
+
+All suites pass as of the last run. The integration tests exercise real HTTP security filters, Flyway migrations, JPA, encryption, RBAC/IDOR, CSRF, MFA, token scopes, offline sync conflict handling, webhook signatures, and key rotation against a real PostgreSQL 17 container. The CLI suite covers `.env` parsing, formatting, hashing, atomic writes, dirty detection, conflict handling, init/pull/push/diff/env/run, and MFA/CLI auth via fake HTTP servers. Browser flows were additionally verified end-to-end with Playwright/Chromium during development (registration, project/variable lifecycle, reveal, import/export, compare/copy, tokens, invites, webhooks, DEK rotation, theme/responsive). Details and gaps are in [docs/testing.md](docs/testing.md).
+
+CI (`.github/workflows/ci.yml`) runs backend tests, frontend lint/typecheck/build, CLI vet/tests/cross-build, Compose config validation, and `kubectl kustomize`.
+
+---
+
+## Performance (measured)
+
+Raw results: [`docs/performance-results.json`](docs/performance-results.json). Environment: Apple Silicon macOS, packaged Spring Boot backend on Java 25, PostgreSQL 17 container, single replica, localhost HTTP, dataset of 200 variables (30 secrets). See [docs/performance.md](docs/performance.md) for methodology and caveats.
+
+| Operation | p50 | p95 | Budget (p95) |
+|---|---:|---:|---:|
+| List 200 variables (secrets masked/omitted) | 6.4 ms | **10.5 ms** | < 200 ms |
+| Sync status | 5.2 ms | **6.0 ms** | < 100 ms |
+| Full sync pull (200 vars, 30 decrypted) | 7.5 ms | **10.6 ms** | < 300 ms |
+| Pull with matching ETag → 304 (no values) | 3.8 ms | **4.3 ms** | < 100 ms |
+| Dashboard aggregate | 6.7 ms | **10.1 ms** | < 150 ms |
+| Sync plan (200 hashes, 20 changes) | 6.1 ms | **6.8 ms** | < 350 ms |
+| Sync apply (20 changed values, new snapshot) | 54.9 ms | **65.5 ms** | < 350 ms |
+| 80 concurrent full pulls (8 workers × 10) | 10.9 ms | **17.0 ms** (640 req/s) | — |
+
+Observed variance: an earlier concurrent-pull run showed p95 181 ms under DB row-lock contention on `last_synced_at`/pull audit writes; see performance.md for analysis and improvement paths. Memory after benchmark: backend JVM ~354–396 MB RSS, PostgreSQL ~97–103 MiB. CLI wall times on the 200-variable dataset: pull-304/status/diff 0.01–0.02 s, push with 1 added value 0.10 s, `run true` 0.02 s. Database: variable list query 0.28 ms (index scan), audit page 0.34 ms (index scan).
+
+---
+
+## Repository layout
+
+```
+.
+├── backend/                  Spring Boot 4.2 / Java 25 / Gradle modular monolith (feature-first MVC, service interfaces + impl/) + Dockerfile + tests
+├── frontend/                 Next.js 15 App Router + strict TypeScript dashboard + Dockerfile
+├── cli/                      Go + Cobra CLI (cmd/, internal/{api,config,env,diff,sync,cli}) + Makefile + Dockerfile
+├── deploy/k8s/               Namespace, ConfigMap, PostgreSQL StatefulSet, Deployments/Services, Ingress, kustomization
+├── docs/                     Architecture, security, API, CLI, database, deployment, operations, CI/CD, performance, testing, ADRs, screenshots, brand assets
+├── scripts/benchmark.mjs     Reproducible API latency/load benchmark
+├── .github/workflows/ci.yml  CI: Gradle backend, frontend, CLI, manifest validation
+├── docker-compose.yml        PostgreSQL + backend + frontend
+├── .env.example              Development/evaluation configuration template (placeholders only)
+└── Makefile                  up/down/test/build/cross/benchmark helpers
+```
+
+---
+
+## Documentation index
+
+| Document | Contents |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | System context, module boundaries, request lifecycle, sync model, budgets, intentional non-goals |
+| [docs/security.md](docs/security.md) | Cryptographic design, trust model per compromise scenario, application security controls, rate limits, operator checklist |
+| [docs/database.md](docs/database.md) | ER diagram, every table/constraint/index, snapshot rationale, concurrency, query plans, migration policy |
+| [docs/api.md](docs/api.md) | Complete REST reference, auth/CSRF, error codes, request/response contracts, limits |
+| [docs/cli.md](docs/cli.md) | CLI installation, commands/flags, sync protocol, config files, `.env` format, exit codes, CI usage, security |
+| [docs/deployment.md](docs/deployment.md) | Docker Compose, local dev, configuration reference, master-key provisioning, production topology, Kubernetes, first-run checklist, upgrades |
+| [docs/operations.md](docs/operations.md) | Health/logs/metrics, backup/restore/DR, DEK & KEK rotation runbooks, secret/token rotation, incident response, maintenance |
+| [docs/ci-cd.md](docs/ci-cd.md) | GitHub Actions, GitLab CI/CD, Jenkins, Docker, Kubernetes, Argo CD recipes and hardening checklist |
+| [docs/performance.md](docs/performance.md) | Measured API/CLI/DB/memory results, concurrency run, interpretation, how to reproduce |
+| [docs/testing.md](docs/testing.md) | Automated suites, what each flow covers, security test map, browser verification, known gaps |
+| [docs/adr/](docs/adr/) | ADR 0001 modular monolith, 0002 built-in auth/sessions, 0003 envelope encryption, 0004 versioned sync, 0005 in-process notifications/webhooks |
+
+---
+
+## Deliberate limitations & next steps
+
+- **Built-in auth is the default.** OIDC/Keycloak is an extension seam, not implemented or required. Email delivery (SMTP) is not included: invitations are shared via one-time links, and password reset exposes a dev-only link when `NEXORA_EXPOSE_RESET_TOKEN=true`; production deployments need an email adapter or admin-assisted reset process.
+- **No zero-knowledge claim.** See security docs; the server must decrypt to sync, compare, reveal, and rotate.
+- **Rate limiting and DEK cache are per-process.** The modular monolith is stateless for sessions/data and scales horizontally, but strict global rate limits would need ingress limits or a distributed limiter adapter.
+- **Webhook delivery is in-process after commit** with up to 3 attempts; delivery rows are durable, but a crash between commit and execution leaves a `PENDING` row for operator inspection. Retry scheduling/outbox workers are a future enhancement.
+- **Secret rotation does not erase history.** Old values remain encrypted in snapshots for rollback; after a credential compromise, rotate upstream and avoid rolling back across the compromised value (details in operations.md).
+- **Optional future adapters**: external KMS/Vault/HSM, OIDC/Keycloak SSO, Redis-backed rate limiting/cache, SMTP/email notifications, OAuth CI provider connections, Helm chart, automated browser E2E suite.
+- **No license file is included**; add one before redistribution.
+
+---
+
+## Security notes for operators
+
+- Never commit `.env`, real master keys, tokens, or private keys. `.env.example` contains placeholders only. Local `.env` files are git-ignored.
+- Set `SPRING_PROFILES_ACTIVE=prod`, `NEXORA_COOKIE_SECURE=true`, `NEXORA_EXPOSE_RESET_TOKEN=false`, `NEXORA_WEBHOOKS_ALLOW_HTTP=false`, `NEXORA_WEBHOOKS_ALLOW_PRIVATE_TARGETS=false` in production; terminate TLS in front of the dashboard only and keep the backend off the public internet.
+- Back up PostgreSQL and the master key **separately** with different credentials; losing the key makes secrets unrecoverable.
+- Follow the [deployment checklist](docs/deployment.md#7-first-run-checklist) and [operations runbooks](docs/operations.md).
+
+**Nexora — create once, manage centrally, synchronize everywhere.**
