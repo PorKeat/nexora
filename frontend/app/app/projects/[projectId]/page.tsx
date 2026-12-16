@@ -106,7 +106,7 @@ export default function ProjectOverviewPage() {
           <EmptyState
             icon={<Layers className="h-5 w-5" />}
             title="No environments yet"
-            description={project.capabilities.canCreateEnvironment ? "Create an environment to start adding variables." : "A project admin needs to create an environment and grant you access."}
+            description={project.status === "ARCHIVED" ? "Restore this project from Settings to add environments." : "Create an environment to start adding variables."}
             action={project.capabilities.canCreateEnvironment ? <CreateEnvironmentDialog projectId={projectId} trigger={<Button><Plus /> New environment</Button>} /> : undefined}
           />
         ) : (

@@ -117,7 +117,7 @@ function AddMemberDialog({
               <Select id="member-role" value={role} onChange={(e) => setRole(e.target.value as ProjectRole)} options={PROJECT_ROLES} />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {role === "ADMIN" && "Can manage project settings, members, environments, and all access policies."}
-                {role === "DEVELOPER" && "Can edit variables in open environments and any restricted environment they are granted."}
+                {role === "DEVELOPER" && "Can create environments and edit variables in open environments and any restricted environment they are granted."}
                 {role === "VIEWER" && "Read-only access to open environments. Viewers can never reveal secrets."}
               </p>
             </div>

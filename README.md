@@ -166,14 +166,14 @@ Set `NEXORA_APP_URL` to the dashboard origin you actually open (needed for invit
 |---|---|
 | `OWNER` | Everything, including owners, organization settings, security/key operations, project deletion. |
 | `ADMIN` | Manage members, invitations, projects, access policies, tokens, webhooks, audit logs, key rotation. Implicit project `ADMIN` on all projects. |
-| `DEVELOPER` | Create projects (becomes project `ADMIN`), manage variables in accessible environments, reveal secrets where policy allows. Sees only projects they belong to. |
+| `DEVELOPER` | Create projects (becomes project `ADMIN`), add environments to projects they belong to, manage variables in accessible environments, reveal secrets where policy allows. Sees only projects they belong to. |
 | `VIEWER` | Read-only access to open environments in projects they belong to. Can never reveal secrets or write. |
 
 Each environment has:
 - **Access mode**: `OPEN` (all project members read; developers/admins write) or `RESTRICTED` (project admins + explicit grants only).
 - **Reveal policy**: `DEVELOPERS` (effective env developers + admins), `ADMINS` (admins only), or `EXPLICIT` (project admins + explicitly granted members with reveal permission).
 
-New projects default to Development and Staging (`OPEN` / dev reveal) and Production (`RESTRICTED` / admin reveal). Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants.
+New projects start with no environments. Any project member can add environments; each environment's access mode and reveal policy control who can read, write, and reveal secrets. A developer who creates a restricted environment receives an explicit developer grant for it. Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants.
 
 ### Secret visibility
 

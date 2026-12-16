@@ -96,7 +96,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/organizations/{orgId}/projects?status=ACTIVE\|ARCHIVED&page=&size=` | member | Accessible projects only. Bounded page size ≤48. Includes counts via batched aggregate queries. |
-| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?, createDefaultEnvironments?}` → 201 `ProjectDetail`. Defaults create Development (OPEN/DEVELOPERS), Staging (OPEN/DEVELOPERS), Production (RESTRICTED/ADMINS). Creator becomes project ADMIN. |
+| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?}` → 201 `ProjectDetail`. New projects start with no environments. Creator becomes project ADMIN. |
 | GET | `/projects/{projectId}` | project member or org admin | `ProjectDetail` with accessible environments and capabilities. |
 | PATCH | `/projects/{projectId}` | project admin | `{name?, description?, status?}` (`ACTIVE`/`ARCHIVED`). Archiving makes environments read-only. |
 | DELETE | `/projects/{projectId}` | org admin/owner | Permanently deletes the project and its environments, variables, versions. Tokens bound to it cascade-delete. |
@@ -105,7 +105,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | PATCH | `/projects/{projectId}/members/{userId}` | project admin | `{role}`. |
 | DELETE | `/projects/{projectId}/members/{userId}` | project admin | Removes membership and explicit env grants. |
 | GET | `/projects/{projectId}/activity?limit=` | project member | Latest audit events for the project (≤50). |
-| POST | `/projects/{projectId}/environments` | project admin | `{name, slug?, type?, description?, accessMode?, revealPolicy?}` → 201 `EnvironmentDetail`. |
+| POST | `/projects/{projectId}/environments` | project member | `{name, slug?, type?, description?, accessMode?, revealPolicy?}` → 201 `EnvironmentDetail`. Blocked on archived projects. A developer creating a `RESTRICTED` environment receives an explicit `DEVELOPER` grant for it. |
 | GET | `/projects/{projectId}/compare?base={envId}&target={envId}` | access to both envs | `CompareView`: summary counts, entries `SAME`/`CHANGED`/`ONLY_BASE`/`ONLY_TARGET`. Secret values are compared in backend memory and returned as `null` with mask flags. |
 
 ---
@@ -118,7 +118,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 |---|---|---|---|
 | GET | `/environments/{envId}` | env access | `EnvironmentDetail` (404 when restricted and not granted). |
 | PATCH | `/environments/{envId}` | project admin | `{name?, description?, type?, accessMode?, revealPolicy?}`. |
-| DELETE | `/environments/{envId}` | project admin | Cannot delete the last environment → 422 `LAST_ENVIRONMENT`. |
+| DELETE | `/environments/{envId}` | project admin | Deletes the environment and its variables/versions (a project may have zero environments). |
 | GET | `/environments/{envId}/access` | project admin | `EnvironmentAccessView` with explicit project members, effective env role/reveal, and explicit grants. |
 | PUT | `/environments/{envId}/access/{userId}` | project admin | `{accessLevel: VIEWER\|DEVELOPER, canRevealSecrets}`. Target must be an explicit non-admin project member; project VIEWERs cannot receive developer or reveal access; admins always have full access. |
 | DELETE | `/environments/{envId}/access/{userId}` | project admin | Remove explicit grant. |

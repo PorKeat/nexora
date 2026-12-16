@@ -21,8 +21,7 @@ public final class ProjectDtos {
     public record CreateProjectRequest(
             @NotBlank @Size(min = 2, max = 120) String name,
             @Pattern(regexp = "^[a-z0-9][a-z0-9-]{0,58}$", message = "Slug must be lowercase letters, digits, and hyphens") String slug,
-            @Size(max = 500) String description,
-            Boolean createDefaultEnvironments
+            @Size(max = 500) String description
     ) {
     }
 

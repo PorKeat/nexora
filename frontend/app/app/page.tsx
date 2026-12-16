@@ -155,7 +155,7 @@ export default function DashboardOverviewPage() {
         <EmptyState
           icon={<FolderKanban className="h-4 w-4" />}
           title="Create your first project"
-          description="Projects group environments and variables. Start with Development, Staging, and a restricted Production environment, then invite your team."
+          description="Projects group environments and variables. Create a project, then add environments and invite your team."
           action={
             <CreateProjectDialog
               trigger={

@@ -180,10 +180,13 @@ class NexoraIntegrationTest {
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "Payments API", "description", "Core payments"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        UUID devEnvId = environmentId(project, "Development");
-        UUID prodEnvId = environmentId(project, "Production");
-        assertEquals("RESTRICTED", project.path("environments").get(2).path("accessMode").asText());
-        assertEquals("ADMINS", project.path("environments").get(2).path("revealPolicy").asText());
+        assertEquals(0, project.path("environments").size(), "New projects start with no environments");
+        assertTrue(project.path("capabilities").path("canCreateEnvironment").asBoolean());
+        UUID devEnvId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        UUID prodEnvId = createEnvironment(owner, projectId, "Production", "PRODUCTION", "RESTRICTED", "ADMINS");
+        JsonNode prodEnv = json(apiGet(owner, "/api/v1/environments/" + prodEnvId, 200));
+        assertEquals("RESTRICTED", prodEnv.path("accessMode").asText());
+        assertEquals("ADMINS", prodEnv.path("revealPolicy").asText());
 
         // Invite a developer and register through the invitation.
         String devEmail = uniqueEmail("dev");
@@ -323,13 +326,75 @@ class NexoraIntegrationTest {
     }
 
     @Test
+    void projectsStartEmptyAndEveryProjectMemberCanCreateEnvironments() throws Exception {
+        UserSession owner = register("Env Owner", uniqueEmail("envowner"), "Env Org", "Nexora!EnvOwner2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Empty Start"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        assertEquals(0, project.path("environments").size());
+        assertEquals(0, json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments").size());
+
+        // A developer joins the project and can add environments (including restricted ones).
+        String devEmail = uniqueEmail("envdev");
+        JsonNode invite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", devEmail, "role", "DEVELOPER"), 201));
+        String rawInvite = invite.path("inviteUrl").asText();
+        rawInvite = rawInvite.substring(rawInvite.lastIndexOf('/') + 1);
+        UserSession dev = registerWithInvite("Env Dev", devEmail, rawInvite, "Nexora!EnvDev2026");
+        assertEquals("NOT_FOUND", errorCode(performRaw(dev, post("/api/v1/projects/" + projectId + "/environments"),
+                Map.of("name", "Nope"), 404)));
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"),
+                Map.of("userId", dev.userId().toString(), "role", "DEVELOPER"), 201);
+        JsonNode devProject = json(apiGet(dev, "/api/v1/projects/" + projectId, 200));
+        assertTrue(devProject.path("capabilities").path("canCreateEnvironment").asBoolean());
+        assertFalse(devProject.path("capabilities").path("canManageProject").asBoolean());
+        JsonNode devOpen = json(perform(dev, post("/api/v1/projects/" + projectId + "/environments"),
+                Map.of("name", "Development", "type", "DEVELOPMENT"), 201));
+        assertEquals("OPEN", devOpen.path("accessMode").asText());
+        assertTrue(devOpen.path("canWrite").asBoolean());
+        assertFalse(devOpen.path("canManage").asBoolean());
+        assertTrue(devOpen.path("canReveal").asBoolean());
+        JsonNode devRestricted = json(perform(dev, post("/api/v1/projects/" + projectId + "/environments"),
+                Map.of("name", "Production", "type", "PRODUCTION", "accessMode", "RESTRICTED", "revealPolicy", "ADMINS"), 201));
+        assertTrue(devRestricted.path("canWrite").asBoolean());
+        assertFalse(devRestricted.path("canReveal").asBoolean());
+        UUID restrictedId = UUID.fromString(devRestricted.path("id").asText());
+        assertEquals(restrictedId.toString(), json(apiGet(dev, "/api/v1/environments/" + restrictedId, 200)).path("id").asText());
+
+        // A project viewer can also create an environment, but remains read-only.
+        String viewerEmail = uniqueEmail("envviewer");
+        JsonNode viewerInvite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", viewerEmail, "role", "VIEWER"), 201));
+        String rawViewerInvite = viewerInvite.path("inviteUrl").asText();
+        rawViewerInvite = rawViewerInvite.substring(rawViewerInvite.lastIndexOf('/') + 1);
+        UserSession viewer = registerWithInvite("Env Viewer", viewerEmail, rawViewerInvite, "Nexora!EnvViewer2026");
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"),
+                Map.of("userId", viewer.userId().toString(), "role", "VIEWER"), 201);
+        assertTrue(json(apiGet(viewer, "/api/v1/projects/" + projectId, 200)).path("capabilities").path("canCreateEnvironment").asBoolean());
+        JsonNode viewerCreated = json(perform(viewer, post("/api/v1/projects/" + projectId + "/environments"),
+                Map.of("name", "Testing", "type", "TESTING"), 201));
+        assertFalse(viewerCreated.path("canWrite").asBoolean());
+        assertFalse(viewerCreated.path("canManage").asBoolean());
+
+        // Environments can be added and removed freely, including the final one.
+        JsonNode withEnvs = json(apiGet(owner, "/api/v1/projects/" + projectId, 200));
+        assertEquals(3, withEnvs.path("environments").size());
+        for (JsonNode env : withEnvs.path("environments")) {
+            perform(owner, delete("/api/v1/environments/" + env.path("id").asText()), null, 204);
+        }
+        assertEquals(0, json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments").size());
+        createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        assertEquals(1, json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments").size());
+    }
+
+    @Test
     void variableLifecycleVersionsRollbackCompareAndCopy() throws Exception {
         UserSession owner = register("Lifecycle Owner", uniqueEmail("life"), "Lifecycle Org", "Nexora!Life2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "Lifecycle Project"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        UUID dev = environmentId(project, "Development");
-        UUID staging = environmentId(project, "Staging");
+        UUID dev = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        UUID staging = createEnvironment(owner, projectId, "Staging", "STAGING", "OPEN", "DEVELOPERS");
         String base = "/api/v1/environments/" + dev;
 
         // Validation: bad key, bad number, duplicate key.
@@ -467,8 +532,8 @@ class NexoraIntegrationTest {
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "Sync Project"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        UUID dev = environmentId(project, "Development");
-        UUID staging = environmentId(project, "Staging");
+        UUID dev = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        UUID staging = createEnvironment(owner, projectId, "Staging", "STAGING", "OPEN", "DEVELOPERS");
         perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "DATABASE_HOST", "value", "db.internal"), 201);
         perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "DATABASE_PORT", "value", "5432"), 201);
         JsonNode oldFlag = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"), Map.of("key", "OLD_FLAG", "value", "true", "isSecret", true), 201));
@@ -682,7 +747,8 @@ class NexoraIntegrationTest {
     void dekRotationRewrapsAndKeepsSecretsReadable() throws Exception {
         UserSession owner = register("Crypto Owner", uniqueEmail("crypto"), "Crypto Org", "Nexora!Crypto2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"), Map.of("name", "Crypto Project"), 201));
-        UUID dev = environmentId(project, "Development");
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID dev = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
         String secret = "crypto-rotation-secret-value-8888";
         JsonNode variable = json(perform(owner, post("/api/v1/environments/" + dev + "/variables"),
                 Map.of("key", "PAYMENT_API_KEY", "value", secret, "isSecret", true), 201));
@@ -748,7 +814,8 @@ class NexoraIntegrationTest {
     void signedWebhookDeliveryNeverLeaksSecrets() throws Exception {
         UserSession owner = register("Hook Owner", uniqueEmail("hook"), "Hook Org", "Nexora!Hook2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"), Map.of("name", "Hook Project"), 201));
-        UUID dev = environmentId(project, "Development");
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID dev = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
 
         AtomicReference<String> receivedBody = new AtomicReference<>();
         AtomicReference<String> receivedSignature = new AtomicReference<>();
@@ -966,13 +1033,15 @@ class NexoraIntegrationTest {
         return prefix + "-" + COUNTER.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
     }
 
-    private static UUID environmentId(JsonNode project, String name) {
-        for (JsonNode env : project.path("environments")) {
-            if (env.path("name").asText().equals(name)) {
-                return UUID.fromString(env.path("id").asText());
-            }
-        }
-        throw new AssertionError("Environment not found: " + name);
+    private UUID createEnvironment(UserSession session, UUID projectId, String name, String type,
+                                   String accessMode, String revealPolicy) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("type", type);
+        body.put("accessMode", accessMode);
+        body.put("revealPolicy", revealPolicy);
+        JsonNode created = json(perform(session, post("/api/v1/projects/" + projectId + "/environments"), body, 201));
+        return UUID.fromString(created.path("id").asText());
     }
 
     private static String valueOf(JsonNode config, String key) {

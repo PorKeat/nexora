@@ -116,8 +116,18 @@ async function main() {
     body: { name: "Benchmark API", description: "Representative dataset for latency measurements" },
   }), 201, "create project");
   const projectId = project.json.id;
-  const devEnv = project.json.environments.find((e) => e.name === "Development");
-  const envId = devEnv.id;
+  const devEnv = expectStatus(await request("POST", `/api/v1/projects/${projectId}/environments`, {
+    cookie: true,
+    body: {
+      name: "Development",
+      slug: "development",
+      type: "DEVELOPMENT",
+      description: "Representative benchmark environment",
+      accessMode: "OPEN",
+      revealPolicy: "DEVELOPERS",
+    },
+  }), 201, "create environment");
+  const envId = devEnv.json.id;
 
   // 2. Seed 200 variables (170 config + 30 secrets) in one import.
   const plain = new Map();

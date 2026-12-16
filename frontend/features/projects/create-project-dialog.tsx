@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useActiveOrg } from "@/lib/auth";
 import type { ProjectDetail } from "@/types/api";
@@ -35,7 +34,6 @@ const schema = z.object({
     .optional()
     .or(z.literal("")),
   description: z.string().trim().max(500, "Use 500 characters or fewer").optional(),
-  createDefaultEnvironments: z.boolean(),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -62,12 +60,10 @@ export function CreateProjectDialog({
     register,
     handleSubmit,
     reset,
-    watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", slug: "", description: "", createDefaultEnvironments: true },
+    defaultValues: { name: "", slug: "", description: "" },
   });
 
   async function onSubmit(values: FormValues) {
@@ -78,7 +74,6 @@ export function CreateProjectDialog({
           name: values.name,
           slug: values.slug ? values.slug.toLowerCase() : undefined,
           description: values.description ?? "",
-          createDefaultEnvironments: values.createDefaultEnvironments,
         },
       });
       queryClient.invalidateQueries({ queryKey: ["projects", activeOrg.id] });
@@ -99,7 +94,7 @@ export function CreateProjectDialog({
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Create project</DialogTitle>
-          <DialogDescription>A project groups environments like Development, Staging, and Production. You&apos;ll be its project admin.</DialogDescription>
+          <DialogDescription>A project groups environments and variables. You&apos;ll be its project admin.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -108,17 +103,10 @@ export function CreateProjectDialog({
               <Input id="project-name" placeholder="Project name" autoFocus aria-invalid={!!errors.name} {...register("name")} />
               {errors.name ? <p className="text-xs text-destructive">{errors.name.message}</p> : null}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="project-slug">Slug <span className="font-normal text-muted-foreground">(optional)</span></Label>
               <Input id="project-slug" placeholder="project-slug" className="font-mono text-[13px]" aria-invalid={!!errors.slug} {...register("slug")} />
               {errors.slug ? <p className="text-xs text-destructive">{errors.slug.message}</p> : null}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Environments</Label>
-              <div className="flex h-9 items-center justify-between rounded-md border bg-background px-3">
-                <span className="text-xs text-muted-foreground">Start with Dev, Staging, Production</span>
-                <Switch checked={watch("createDefaultEnvironments")} onCheckedChange={(checked) => setValue("createDefaultEnvironments", checked)} aria-label="Create default environments" />
-              </div>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="project-description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -126,11 +114,9 @@ export function CreateProjectDialog({
               {errors.description ? <p className="text-xs text-destructive">{errors.description.message}</p> : null}
             </div>
           </div>
-          {watch("createDefaultEnvironments") ? (
-            <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-              Production starts <span className="font-medium text-foreground">restricted</span> with an <span className="font-medium text-foreground">admin-only reveal</span> policy. You can grant developers explicit access later.
-            </p>
-          ) : null}
+          <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            The project starts with <span className="font-medium text-foreground">no environments</span>. Any project member can add environments after creation.
+          </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" loading={isSubmitting}><FolderPlus /> Create project</Button>

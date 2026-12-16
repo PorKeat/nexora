@@ -108,9 +108,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     @Override
     @Transactional
     public EnvironmentDetail createEnvironment(AuthPrincipal principal, Actor actor, UUID projectId, CreateEnvironmentRequest request) {
-        ProjectAccess projectAccess = accessService.requireProjectAdmin(principal, projectId);
+        ProjectAccess projectAccess = accessService.requireProject(principal, projectId);
         Project project = projectAccess.project();
-        if (Project.ARCHIVED.equals(project.getStatus())) {
+        if (projectAccess.archived()) {
             throw ApiException.unprocessable("PROJECT_ARCHIVED", "Restore the project before adding environments");
         }
         if (environmentRepository.countByProjectId(projectId) >= properties.getLimits().getMaxEnvironmentsPerProject()) {
@@ -139,9 +139,30 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         env.setCreatedAt(now);
         env.setUpdatedAt(now);
         environmentRepository.save(env);
+
+        // A developer creating a restricted environment keeps access to it through an explicit grant.
+        boolean creatorGrant = env.getAccessMode() == AccessMode.RESTRICTED
+                && projectAccess.projectRole() == ProjectRole.DEVELOPER;
+        if (creatorGrant) {
+            EnvironmentAccess grant = new EnvironmentAccess();
+            grant.setId(UUID.randomUUID());
+            grant.setEnvironmentId(env.getId());
+            grant.setUserId(principal.userId());
+            grant.setAccessLevel(EnvAccessLevel.DEVELOPER);
+            grant.setCanRevealSecrets(false);
+            grant.setCreatedBy(actor.userId());
+            grant.setCreatedAt(now);
+            grant.setUpdatedAt(now);
+            environmentAccessRepository.save(grant);
+        }
         auditService.record(actor, project.getOrganizationId(), projectId, env.getId(), "ENVIRONMENT_CREATED", "environment", env.getId(),
                 Map.of("name", env.getName(), "slug", env.getSlug(), "type", env.getType().name(),
                         "accessMode", env.getAccessMode().name(), "revealPolicy", env.getRevealPolicy().name()));
+        if (creatorGrant) {
+            auditService.record(actor, project.getOrganizationId(), projectId, env.getId(), "ENV_ACCESS_GRANTED", "user",
+                    principal.userId(), Map.of("accessLevel", EnvAccessLevel.DEVELOPER.name(), "canRevealSecrets", false,
+                            "reason", "RESTRICTED_ENVIRONMENT_CREATOR"));
+        }
         return getEnvironment(principal, env.getId());
     }
 
@@ -215,9 +236,6 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             throw ApiException.forbidden("PROJECT_ADMIN_REQUIRED", "Project administrator access is required to delete environments");
         }
         UUID projectId = info.project().getId();
-        if (environmentRepository.countByProjectId(projectId) <= 1) {
-            throw ApiException.unprocessable("LAST_ENVIRONMENT", "A project must keep at least one environment");
-        }
         Environment env = info.environment();
         environmentRepository.delete(env);
         auditService.record(actor, info.project().getOrganizationId(), projectId, environmentId, "ENVIRONMENT_DELETED",

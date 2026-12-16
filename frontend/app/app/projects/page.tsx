@@ -157,7 +157,7 @@ export default function ProjectsPage() {
           <EmptyState
             icon={<FolderKanban className="h-5 w-5" />}
             title="No projects yet"
-            description={canCreate ? "Create a project to start organizing environment variables by environment. Production comes secured by default." : "Ask an organization admin or developer to create a project, then add you as a member."}
+            description={canCreate ? "Create a project to organize environment variables across environments." : "Ask an organization admin or developer to create a project, then add you as a member."}
             action={canCreate ? <CreateProjectDialog trigger={<Button><Plus /> Create project</Button>} /> : undefined}
           />
         )

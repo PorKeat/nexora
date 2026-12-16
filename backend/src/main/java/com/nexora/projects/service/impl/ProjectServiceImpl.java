@@ -13,9 +13,6 @@ import com.nexora.common.web.ApiException;
 import com.nexora.common.web.RequestMeta.Actor;
 import com.nexora.environments.dto.EnvironmentDtos.EnvironmentSummary;
 import com.nexora.environments.entity.Environment;
-import com.nexora.environments.model.AccessMode;
-import com.nexora.environments.model.EnvironmentType;
-import com.nexora.environments.model.RevealPolicy;
 import com.nexora.environments.repository.EnvironmentAccessRepository;
 import com.nexora.environments.repository.EnvironmentRepository;
 import com.nexora.notifications.service.NotificationService;
@@ -150,39 +147,10 @@ public class ProjectServiceImpl implements ProjectService {
         creatorMembership.setUpdatedAt(now);
         projectMemberRepository.save(creatorMembership);
 
-        boolean createDefaults = request.createDefaultEnvironments() == null || request.createDefaultEnvironments();
-        int environmentCount = 0;
-        if (createDefaults) {
-            environmentCount += createEnvironment(project, "Development", "development", EnvironmentType.DEVELOPMENT,
-                    "Local and shared development configuration", AccessMode.OPEN, RevealPolicy.DEVELOPERS, 0, actor.userId(), now);
-            environmentCount += createEnvironment(project, "Staging", "staging", EnvironmentType.STAGING,
-                    "Pre-production verification", AccessMode.OPEN, RevealPolicy.DEVELOPERS, 1, actor.userId(), now);
-            environmentCount += createEnvironment(project, "Production", "production", EnvironmentType.PRODUCTION,
-                    "Restricted production configuration", AccessMode.RESTRICTED, RevealPolicy.ADMINS, 2, actor.userId(), now);
-        }
+        // New projects start with no environments. Project members can add environments as needed.
         auditService.record(actor, organizationId, project.getId(), null, "PROJECT_CREATED", "project", project.getId(),
-                Map.of("name", project.getName(), "slug", project.getSlug(), "environments", environmentCount));
+                Map.of("name", project.getName(), "slug", project.getSlug(), "environments", 0));
         return getProject(principal, project.getId());
-    }
-
-    private int createEnvironment(Project project, String name, String slug, EnvironmentType type, String description,
-                                  AccessMode accessMode, RevealPolicy revealPolicy, int position, UUID createdBy, Instant now) {
-        Environment env = new Environment();
-        env.setId(UUID.randomUUID());
-        env.setProjectId(project.getId());
-        env.setName(name);
-        env.setSlug(slug);
-        env.setType(type);
-        env.setDescription(description);
-        env.setAccessMode(accessMode);
-        env.setRevealPolicy(revealPolicy);
-        env.setPosition(position);
-        env.setVersion(0);
-        env.setCreatedBy(createdBy);
-        env.setCreatedAt(now);
-        env.setUpdatedAt(now);
-        environmentRepository.save(env);
-        return 1;
     }
 
     @Override
@@ -265,7 +233,7 @@ public class ProjectServiceImpl implements ProjectService {
         }
         boolean canManage = access.isAdmin();
         boolean canDelete = access.orgRole().isAdmin();
-        ProjectCapabilities capabilities = new ProjectCapabilities(canManage, canManage, canManage && !access.archived(),
+        ProjectCapabilities capabilities = new ProjectCapabilities(canManage, canManage, !access.archived(),
                 canDelete, canManage);
         return new ProjectDetail(project.getId(), project.getOrganizationId(), org.getName(), project.getName(), project.getSlug(),
                 project.getDescription(), project.getStatus(), access.orgRole(), access.projectRole(), capabilities,
