@@ -175,6 +175,7 @@ export default function EnvironmentVariablesPage() {
   const canCopy = !!env && anyCopyTarget && (env.canReveal || env.secretCount === 0) && !env.archived;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const someSelected = items.some((item) => selected.has(item.id));
+  const emptyEnvironment = !!variablesQuery.data && variablesQuery.data.total === 0 && !hasActiveFilters;
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -316,12 +317,8 @@ export default function EnvironmentVariablesPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div>
-        <Link href={`/app/projects/${projectId}`} className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-          <ArrowLeft className="h-3.5 w-3.5" /> {project.name}
-        </Link>
-
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -329,8 +326,8 @@ export default function EnvironmentVariablesPage() {
               <EnvironmentTypeBadge type={env.type} />
               <span className="rounded border bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">v{env.version}</span>
             </div>
-            <p className="mt-1.5 max-w-2xl text-[13px] text-muted-foreground">{env.description || "Environment variables for this environment."}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
+            {env.description ? <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">{env.description}</p> : null}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
               <AccessModeBadge mode={env.accessMode} />
               <RevealPolicyBadge policy={env.revealPolicy} />
               <span>{pluralize(env.variableCount, "variable")}</span>
@@ -341,12 +338,12 @@ export default function EnvironmentVariablesPage() {
               {!env.canWrite && !env.archived ? (
                 <>
                   <span aria-hidden className="text-muted-foreground/40">·</span>
-                  <span>Read-only for you</span>
+                  <span>Read-only</span>
                 </>
               ) : null}
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <Button asChild variant="outline" size="sm">
               <Link href={`/app/projects/${projectId}/compare?base=${env.id}`}><GitCompareArrows /> Compare</Link>
             </Button>
@@ -354,10 +351,12 @@ export default function EnvironmentVariablesPage() {
               <Link href={`/app/projects/${projectId}/history?env=${env.id}`}><History /> History</Link>
             </Button>
             {env.canManage ? (
-              <Button variant="outline" size="sm" onClick={() => setAccessOpen(true)}><Settings2 /> Access</Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => setAccessOpen(true)} aria-label="Access" title="Environment access">
+                <Settings2 />
+              </Button>
             ) : null}
-            <Button variant="outline" size="sm" onClick={() => { void envQuery.refetch(); void variablesQuery.refetch(); }} disabled={variablesQuery.isFetching}>
-              <RefreshCw className={variablesQuery.isFetching ? "animate-spin" : ""} /> Refresh
+            <Button variant="ghost" size="icon-sm" onClick={() => { void envQuery.refetch(); void variablesQuery.refetch(); }} disabled={variablesQuery.isFetching} aria-label="Refresh" title="Refresh">
+              <RefreshCw className={variablesQuery.isFetching ? "animate-spin" : ""} />
             </Button>
           </div>
         </div>
@@ -373,6 +372,42 @@ export default function EnvironmentVariablesPage() {
         </div>
       ) : null}
 
+      {variablesQuery.isLoading ? (
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-11 w-full" />)}
+          </CardContent>
+        </Card>
+      ) : variablesQuery.isError ? (
+        <Card>
+          <CardContent className="p-0">
+            <ErrorState
+              className="border-0"
+              title="Could not load variables"
+              message={errorMessage(variablesQuery.error)}
+              onRetry={() => void variablesQuery.refetch()}
+            />
+          </CardContent>
+        </Card>
+      ) : emptyEnvironment ? (
+        <Card>
+          <CardContent className="px-6 py-12 text-center">
+            <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <h2 className="text-sm font-semibold">No variables yet</h2>
+            <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+              {canWrite ? "Add a variable or import a .env file to get started." : "No variables have been added yet."}
+            </p>
+            {canWrite ? (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })}><Plus /> Add variable</Button>
+                <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}><FileUp /> Import .env</Button>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : (
       <Card>
         <CardContent className="p-0">
           {/* Toolbar */}
@@ -437,18 +472,32 @@ export default function EnvironmentVariablesPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-              <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
-                <Download /> Export
-              </Button>
               <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} disabled={!canWrite} title={!canWrite ? "You need write access to import variables" : undefined}>
                 <Upload /> Import
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setCopyOpen(true)} disabled={!canCopy} title={!canCopy ? (env.secretCount > 0 && !env.canReveal ? "Copying secrets requires reveal access in this environment" : "You need write access to another environment") : undefined}>
-                <Copy /> Copy to…
               </Button>
               <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })} disabled={!canWrite} title={!canWrite ? "You need write access to add variables" : undefined}>
                 <Plus /> Add variable
               </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon-sm" aria-label="More actions" title="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-[190px]">
+                  <DropdownMenuItem onSelect={() => setExportOpen(true)} className="cursor-pointer">
+                    <Download /> Export
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!canCopy}
+                    onSelect={() => setCopyOpen(true)}
+                    className="cursor-pointer"
+                    title={!canCopy ? (env.secretCount > 0 && !env.canReveal ? "Copying secrets requires reveal access in this environment" : "You need write access to another environment") : undefined}
+                  >
+                    <Copy /> Copy to…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
@@ -463,40 +512,14 @@ export default function EnvironmentVariablesPage() {
             </div>
           ) : null}
 
-          {variablesQuery.isLoading ? (
-            <div className="space-y-3 p-5">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-11 w-full" />)}
-            </div>
-          ) : variablesQuery.isError ? (
-            <ErrorState
+          {items.length === 0 ? (
+            <EmptyState
               className="border-0"
-              title="Could not load variables"
-              message={errorMessage(variablesQuery.error)}
-              onRetry={() => void variablesQuery.refetch()}
+              icon={<Search className="h-5 w-5" />}
+              title="No variables match your filters"
+              description="Try a different search term, classification, or value type."
+              action={<Button variant="outline" size="sm" onClick={() => { setSearchInput(""); setSearch(""); setSecretFilter(""); setTypeFilter(""); setPage(0); }}>Clear all filters</Button>}
             />
-          ) : items.length === 0 ? (
-            hasActiveFilters ? (
-              <EmptyState
-                className="border-0"
-                icon={<Search className="h-5 w-5" />}
-                title="No variables match your filters"
-                description="Try a different search term, classification, or value type."
-                action={<Button variant="outline" size="sm" onClick={() => { setSearchInput(""); setSearch(""); setSecretFilter(""); setTypeFilter(""); setPage(0); }}>Clear all filters</Button>}
-              />
-            ) : (
-              <EmptyState
-                className="border-0"
-                icon={<KeyRound className="h-5 w-5" />}
-                title="No variables yet"
-                description={canWrite ? "Add your first variable, import an existing .env file, or push from the CLI with nexora push." : "This environment is empty. A developer or project admin can add variables, import a file, or push from the CLI."}
-                action={canWrite ? (
-                  <>
-                    <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })}><Plus /> Add variable</Button>
-                    <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}><FileUp /> Import .env</Button>
-                  </>
-                ) : undefined}
-              />
-            )
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[880px] text-sm">
@@ -645,7 +668,7 @@ export default function EnvironmentVariablesPage() {
           {variablesQuery.data && variablesQuery.data.total > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
               <span>
-                Showing {variablesQuery.data.items.length} of {variablesQuery.data.total} variables
+                Showing {variablesQuery.data.items.length} of {variablesQuery.data.total} {variablesQuery.data.total === 1 ? "variable" : "variables"}
                 {hasActiveFilters ? " (filtered)" : ""}
                 {selected.size > 0 ? ` · ${selected.size} selected` : ""}
               </span>
@@ -660,10 +683,11 @@ export default function EnvironmentVariablesPage() {
           ) : null}
         </CardContent>
       </Card>
+      )}
 
       <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
         <Lock className="mt-0.5 h-3 w-3 shrink-0" />
-        Secret values are encrypted with AES-256-GCM at rest and never included in list, history, notification, or audit responses. Reveals are permissioned, audited, and auto-hidden after 60 seconds.
+        Values stay encrypted at rest; reveals are audited and auto-hide after 60 seconds.
       </p>
 
       <VariableFormDialog
