@@ -348,6 +348,42 @@ export interface VersionChange {
   secretRotated: boolean;
 }
 
+export interface VersionCompareRef {
+  version: number;
+  message: string;
+  variableCount: number;
+  createdAt: string;
+}
+
+export interface VersionCompareEntry {
+  key: string;
+  status: "SAME" | "CHANGED" | "ADDED" | "REMOVED";
+  changed: boolean;
+  oldValue?: string;
+  newValue?: string;
+  oldMasked: boolean;
+  newMasked: boolean;
+  oldIsSecret: boolean;
+  newIsSecret: boolean;
+  oldValueType?: ValueType;
+  newValueType?: ValueType;
+}
+
+export interface VersionCompareSummary {
+  total: number;
+  same: number;
+  changed: number;
+  added: number;
+  removed: number;
+}
+
+export interface VersionCompareView {
+  from: VersionCompareRef;
+  to: VersionCompareRef;
+  summary: VersionCompareSummary;
+  entries: VersionCompareEntry[];
+}
+
 export interface VersionDetail {
   version: number;
   message: string;

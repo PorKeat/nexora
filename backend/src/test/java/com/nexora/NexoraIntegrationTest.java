@@ -540,6 +540,98 @@ class NexoraIntegrationTest {
     }
 
     @Test
+    void versionComparisonShowsOldAndNewValuesWithSecretsMasked() throws Exception {
+        UserSession owner = register("Compare Owner", uniqueEmail("vcompare"), "Compare Org", "Nexora!Compare2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Compare Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID envId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        String base = "/api/v1/environments/" + envId;
+
+        JsonNode plain = json(perform(owner, post(base + "/variables"), Map.of("key", "PLAIN_KEY", "value", "one"), 201));
+        UUID plainId = UUID.fromString(plain.path("id").asText());
+        JsonNode secret = json(perform(owner, post(base + "/variables"),
+                Map.of("key", "API_SECRET", "value", "secret-one-1111", "isSecret", true), 201));
+        UUID secretId = UUID.fromString(secret.path("id").asText());
+        perform(owner, patch(base + "/variables/" + plainId), Map.of("value", "two"), 200);
+        perform(owner, post(base + "/variables/" + secretId + "/rotate"), Map.of("value", "secret-two-2222"), 200);
+        perform(owner, post(base + "/variables"), Map.of("key", "EXTRA_KEY", "value", "extra-value"), 201);
+        perform(owner, delete(base + "/variables/" + plainId), null, 204);
+
+        // v2 -> v4: changed config value and rotated secret (secret values never returned).
+        MvcResult changedRaw = apiGet(owner, base + "/versions/compare?from=2&to=4", 200);
+        String changedJson = changedRaw.getResponse().getContentAsString();
+        assertFalse(changedJson.contains("secret-one-1111"));
+        assertFalse(changedJson.contains("secret-two-2222"));
+        JsonNode changed = json(changedRaw);
+        assertEquals(2, changed.path("from").path("version").asLong());
+        assertEquals(4, changed.path("to").path("version").asLong());
+        assertEquals(2, changed.path("summary").path("total").asLong());
+        assertEquals(0, changed.path("summary").path("same").asLong());
+        assertEquals(2, changed.path("summary").path("changed").asLong());
+        assertEquals(0, changed.path("summary").path("added").asLong());
+        assertEquals(0, changed.path("summary").path("removed").asLong());
+        JsonNode plainEntry = null;
+        JsonNode secretEntry = null;
+        for (JsonNode entry : changed.path("entries")) {
+            if (entry.path("key").asText().equals("PLAIN_KEY")) plainEntry = entry;
+            if (entry.path("key").asText().equals("API_SECRET")) secretEntry = entry;
+        }
+        assertNotNull(plainEntry);
+        assertEquals("CHANGED", plainEntry.path("status").asText());
+        assertEquals("one", plainEntry.path("oldValue").asText());
+        assertEquals("two", plainEntry.path("newValue").asText());
+        assertFalse(plainEntry.path("oldMasked").asBoolean());
+        assertNotNull(secretEntry);
+        assertEquals("CHANGED", secretEntry.path("status").asText());
+        assertTrue(secretEntry.path("oldMasked").asBoolean());
+        assertTrue(secretEntry.path("newMasked").asBoolean());
+        assertTrue(secretEntry.path("oldValue").isNull() || secretEntry.path("oldValue").isMissingNode());
+        assertTrue(secretEntry.path("newValue").isNull() || secretEntry.path("newValue").isMissingNode());
+        assertEquals("STRING", secretEntry.path("oldValueType").asText());
+
+        // v4 -> v6: same secret (same value in new snapshot), removed config key, added config key.
+        JsonNode later = json(apiGet(owner, base + "/versions/compare?from=4&to=6", 200));
+        assertEquals(3, later.path("summary").path("total").asLong());
+        assertEquals(1, later.path("summary").path("same").asLong());
+        assertEquals(0, later.path("summary").path("changed").asLong());
+        assertEquals(1, later.path("summary").path("added").asLong());
+        assertEquals(1, later.path("summary").path("removed").asLong());
+        JsonNode removedEntry = null;
+        JsonNode addedEntry = null;
+        JsonNode sameSecretEntry = null;
+        for (JsonNode entry : later.path("entries")) {
+            switch (entry.path("key").asText()) {
+                case "PLAIN_KEY" -> removedEntry = entry;
+                case "EXTRA_KEY" -> addedEntry = entry;
+                case "API_SECRET" -> sameSecretEntry = entry;
+                default -> { }
+            }
+        }
+        assertNotNull(removedEntry);
+        assertEquals("REMOVED", removedEntry.path("status").asText());
+        assertEquals("two", removedEntry.path("oldValue").asText());
+        assertTrue(removedEntry.path("newValue").isNull() || removedEntry.path("newValue").isMissingNode());
+        assertNotNull(addedEntry);
+        assertEquals("ADDED", addedEntry.path("status").asText());
+        assertTrue(addedEntry.path("oldValue").isNull() || addedEntry.path("oldValue").isMissingNode());
+        assertEquals("extra-value", addedEntry.path("newValue").asText());
+        assertNotNull(sameSecretEntry);
+        assertEquals("SAME", sameSecretEntry.path("status").asText());
+        assertTrue(sameSecretEntry.path("oldMasked").asBoolean());
+        assertTrue(sameSecretEntry.path("newMasked").asBoolean());
+
+        // Validation and access checks.
+        assertEquals("SAME_VERSION", errorCode(mvc.perform(get(base + "/versions/compare?from=4&to=4").cookie(sessionCookie(owner)))
+                .andExpect(status().isUnprocessableEntity()).andReturn()));
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get(base + "/versions/compare?from=1&to=99").cookie(sessionCookie(owner)))
+                .andExpect(status().isNotFound()).andReturn()));
+        UserSession outsider = register("Compare Outsider", uniqueEmail("vcompareout"), "Other Compare Org", "Nexora!Other2026");
+        assertEquals("NOT_FOUND", errorCode(mvc.perform(get(base + "/versions/compare?from=2&to=4").cookie(sessionCookie(outsider)))
+                .andExpect(status().isNotFound()).andReturn()));
+    }
+
+    @Test
     void synchronizationOptimisticConcurrencyTokensAndScopes() throws Exception {
         UserSession owner = register("Sync Owner", uniqueEmail("sync"), "Sync Org", "Nexora!Sync2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),

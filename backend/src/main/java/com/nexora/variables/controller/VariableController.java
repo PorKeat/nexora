@@ -18,6 +18,7 @@ import com.nexora.variables.dto.VariableDtos.UpdateVariableRequest;
 import com.nexora.variables.dto.VariableDtos.VariablePage;
 import com.nexora.variables.dto.VariableDtos.VariableView;
 import com.nexora.versioning.dto.VersionDtos.VariableHistoryList;
+import com.nexora.versioning.dto.VersionDtos.VersionCompareView;
 import com.nexora.versioning.dto.VersionDtos.VersionDetail;
 import com.nexora.versioning.dto.VersionDtos.VersionPage;
 import jakarta.validation.Valid;
@@ -129,6 +130,12 @@ public class VariableController {
     public VersionPage versions(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID environmentId,
                                 @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return versionQueryService.list(principal, environmentId, page, size);
+    }
+
+    @GetMapping("/versions/compare")
+    public VersionCompareView compareVersions(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID environmentId,
+                                              @RequestParam long from, @RequestParam long to) {
+        return versionQueryService.compare(principal, environmentId, from, to);
     }
 
     @GetMapping("/versions/{versionNumber}")

@@ -1,6 +1,7 @@
 package com.nexora.versioning.dto;
 
 import com.nexora.variables.dto.VariableDtos.UserRef;
+import com.nexora.variables.model.ValueType;
 
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +49,40 @@ public final class VersionDtos {
             UserRef createdBy,
             Instant createdAt,
             List<VersionChange> changes
+    ) {
+    }
+
+    public record VersionRef(
+            long version,
+            String message,
+            int variableCount,
+            Instant createdAt
+    ) {
+    }
+
+    public record VersionCompareEntry(
+            String key,
+            String status,
+            boolean changed,
+            String oldValue,
+            String newValue,
+            boolean oldMasked,
+            boolean newMasked,
+            boolean oldIsSecret,
+            boolean newIsSecret,
+            ValueType oldValueType,
+            ValueType newValueType
+    ) {
+    }
+
+    public record VersionCompareSummary(long total, long same, long changed, long added, long removed) {
+    }
+
+    public record VersionCompareView(
+            VersionRef from,
+            VersionRef to,
+            VersionCompareSummary summary,
+            List<VersionCompareEntry> entries
     ) {
     }
 

@@ -156,6 +156,7 @@ Variable keys must match `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Values ≤64 KiB. Max
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/versions?page=&size=` | env read | Paged newest-first `{version, message, summary:{added,updated,deleted,rotated}, variableCount, createdBy, createdAt}`. |
+| GET | `/versions/compare?from={old}&to={new}` | env read | Compare two snapshots: `{from, to, summary:{total, same, changed, added, removed}, entries:[{key, status: SAME\|CHANGED\|ADDED\|REMOVED, changed, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, oldValueType?, newValueType?}]}`. Secret values are compared server-side and never returned (`null` with mask flags). |
 | GET | `/versions/{versionNumber}` | env read | `{version, message, summary, variableCount, createdBy, createdAt, changes:[{key, operation, changedFields, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, secretRotated}]}`. Secret values are `null` with mask flags. |
 | POST | `/versions/{versionNumber}/rollback` | env write | `{message?}` → `{version, rolledBackTo, added, updated, deleted, unchanged}`. Restores the complete snapshot as a **new** version; secret values are decrypted server-side, re-encrypted under the active DEK, and never returned. |
 

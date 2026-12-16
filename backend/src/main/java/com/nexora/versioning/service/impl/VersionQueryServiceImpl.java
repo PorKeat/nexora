@@ -1,17 +1,25 @@
 package com.nexora.versioning.service.impl;
 
+import com.nexora.access.model.EnvironmentAccessInfo;
 import com.nexora.access.service.AccessService;
 import com.nexora.auth.repository.UserRepository;
 import com.nexora.auth.security.AuthPrincipal;
 import com.nexora.common.web.ApiException;
+import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.variables.dto.VariableDtos.UserRef;
 import com.nexora.versioning.dto.VersionDtos.VersionChange;
+import com.nexora.versioning.dto.VersionDtos.VersionCompareEntry;
+import com.nexora.versioning.dto.VersionDtos.VersionCompareSummary;
+import com.nexora.versioning.dto.VersionDtos.VersionCompareView;
 import com.nexora.versioning.dto.VersionDtos.VersionDetail;
 import com.nexora.versioning.dto.VersionDtos.VersionPage;
+import com.nexora.versioning.dto.VersionDtos.VersionRef;
 import com.nexora.versioning.dto.VersionDtos.VersionSummary;
 import com.nexora.versioning.entity.EnvironmentVersion;
+import com.nexora.versioning.entity.EnvironmentVersionVariable;
 import com.nexora.versioning.entity.VariableVersion;
 import com.nexora.versioning.repository.EnvironmentVersionRepository;
+import com.nexora.versioning.repository.EnvironmentVersionVariableRepository;
 import com.nexora.versioning.repository.VariableVersionRepository;
 import com.nexora.versioning.service.VersionQueryService;
 
@@ -23,26 +31,34 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.UUID;
 
 @Service
 public class VersionQueryServiceImpl implements VersionQueryService {
 
     private final EnvironmentVersionRepository versionRepository;
+    private final EnvironmentVersionVariableRepository snapshotRepository;
     private final VariableVersionRepository variableVersionRepository;
     private final UserRepository userRepository;
     private final AccessService accessService;
+    private final EnvelopeCryptoService crypto;
 
     public VersionQueryServiceImpl(EnvironmentVersionRepository versionRepository,
+                                   EnvironmentVersionVariableRepository snapshotRepository,
                                    VariableVersionRepository variableVersionRepository,
                                    UserRepository userRepository,
-                                   AccessService accessService) {
+                                   AccessService accessService,
+                                   EnvelopeCryptoService crypto) {
         this.versionRepository = versionRepository;
+        this.snapshotRepository = snapshotRepository;
         this.variableVersionRepository = variableVersionRepository;
         this.userRepository = userRepository;
         this.accessService = accessService;
+        this.crypto = crypto;
     }
 
     @Override
@@ -94,5 +110,79 @@ public class VersionQueryServiceImpl implements VersionQueryService {
         }
         return new VersionDetail(version.getVersionNumber(), version.getMessage(), version.getSummary(),
                 version.getVariableCount(), creator, version.getCreatedAt(), changes);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public VersionCompareView compare(AuthPrincipal principal, UUID environmentId, long fromVersionNumber, long toVersionNumber) {
+        EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
+        if (fromVersionNumber == toVersionNumber) {
+            throw ApiException.unprocessable("SAME_VERSION", "Choose two different versions to compare");
+        }
+        EnvironmentVersion from = versionRepository.findByEnvironmentIdAndVersionNumber(environmentId, fromVersionNumber)
+                .orElseThrow(() -> ApiException.notFound("Version"));
+        EnvironmentVersion to = versionRepository.findByEnvironmentIdAndVersionNumber(environmentId, toVersionNumber)
+                .orElseThrow(() -> ApiException.notFound("Version"));
+
+        Map<String, EnvironmentVersionVariable> fromMap = new LinkedHashMap<>();
+        snapshotRepository.findByEnvironmentVersionIdOrderByKeyAsc(from.getId()).forEach(v -> fromMap.put(v.getKey(), v));
+        Map<String, EnvironmentVersionVariable> toMap = new LinkedHashMap<>();
+        snapshotRepository.findByEnvironmentVersionIdOrderByKeyAsc(to.getId()).forEach(v -> toMap.put(v.getKey(), v));
+
+        TreeSet<String> keys = new TreeSet<>();
+        keys.addAll(fromMap.keySet());
+        keys.addAll(toMap.keySet());
+
+        UUID orgId = info.project().getOrganizationId();
+        List<VersionCompareEntry> entries = new ArrayList<>();
+        long same = 0;
+        long changedCount = 0;
+        long added = 0;
+        long removed = 0;
+
+        for (String key : keys) {
+            EnvironmentVersionVariable oldVar = fromMap.get(key);
+            EnvironmentVersionVariable newVar = toMap.get(key);
+            String status;
+            boolean changed;
+            if (oldVar != null && newVar != null) {
+                boolean valueChanged = !readComparableValue(orgId, oldVar).equals(readComparableValue(orgId, newVar));
+                changed = valueChanged || oldVar.isSecret() != newVar.isSecret() || oldVar.getValueType() != newVar.getValueType();
+                if (changed) {
+                    status = "CHANGED";
+                    changedCount++;
+                } else {
+                    status = "SAME";
+                    same++;
+                }
+            } else if (oldVar != null) {
+                status = "REMOVED";
+                changed = true;
+                removed++;
+            } else {
+                status = "ADDED";
+                changed = true;
+                added++;
+            }
+            String oldValue = oldVar == null || oldVar.isSecret() ? null : oldVar.getPlainValue();
+            String newValue = newVar == null || newVar.isSecret() ? null : newVar.getPlainValue();
+            entries.add(new VersionCompareEntry(key, status, changed, oldValue, newValue,
+                    oldVar != null && oldVar.isSecret(), newVar != null && newVar.isSecret(),
+                    oldVar != null && oldVar.isSecret(), newVar != null && newVar.isSecret(),
+                    oldVar == null ? null : oldVar.getValueType(), newVar == null ? null : newVar.getValueType()));
+        }
+
+        VersionCompareSummary summary = new VersionCompareSummary(entries.size(), same, changedCount, added, removed);
+        VersionRef fromRef = new VersionRef(from.getVersionNumber(), from.getMessage(), from.getVariableCount(), from.getCreatedAt());
+        VersionRef toRef = new VersionRef(to.getVersionNumber(), to.getMessage(), to.getVariableCount(), to.getCreatedAt());
+        return new VersionCompareView(fromRef, toRef, summary, entries);
+    }
+
+    private String readComparableValue(UUID orgId, EnvironmentVersionVariable variable) {
+        if (!variable.isSecret()) {
+            return variable.getPlainValue() == null ? "" : variable.getPlainValue();
+        }
+        return crypto.decrypt(orgId, "variable", variable.getKey(), variable.getSecretCiphertext(),
+                variable.getSecretNonce(), variable.getSecretKeyId());
     }
 }

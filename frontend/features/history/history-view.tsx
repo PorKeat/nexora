@@ -4,9 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, CheckCircle2, History, Lock, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, GitCompareArrows, History, Lock, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useProject } from "@/features/projects/project-context";
+import { CompareVersionsDialog } from "@/features/history/compare-versions-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -100,6 +101,9 @@ export function VersionHistoryView() {
   const [selectedVersion, setSelectedVersion] = React.useState<number | null>(null);
   const [rollbackOpen, setRollbackOpen] = React.useState(false);
   const [rollingBack, setRollingBack] = React.useState(false);
+  const [compareOpen, setCompareOpen] = React.useState(false);
+  const [compareFrom, setCompareFrom] = React.useState<number | undefined>(undefined);
+  const [compareTo, setCompareTo] = React.useState<number | undefined>(undefined);
   const queryClient = useQueryClient();
 
   const env = envs.find((e) => e.id === envId);
@@ -175,13 +179,23 @@ export function VersionHistoryView() {
   const versions = versionsQuery.data?.items ?? [];
   const canRollback = !!env && env.canWrite && env.version > 0 && selectedVersion !== null && selectedVersion !== env.version;
 
+  function openCompare() {
+    const currentVersion = env?.version ?? versions[0]?.version;
+    if (currentVersion === undefined) return;
+    const older = versions.find((v) => v.version !== currentVersion)?.version;
+    const from = selectedVersion !== null && selectedVersion !== currentVersion ? selectedVersion : older ?? currentVersion;
+    setCompareFrom(from);
+    setCompareTo(currentVersion);
+    setCompareOpen(true);
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Version history</h2>
           <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            Every configuration change creates an immutable snapshot. Restoring a version creates a new version — history is never rewritten. Secret values in history stay masked unless explicitly revealed.
+            Every change creates an immutable snapshot. Restore any version, or compare old and new snapshots — secrets stay masked.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -192,6 +206,15 @@ export function VersionHistoryView() {
             onValueChange={changeEnvironment}
             options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))}
           />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={openCompare}
+            disabled={versions.length < 2}
+            title={versions.length < 2 ? "Create at least two versions to compare" : "Compare an old version with a new version"}
+          >
+            <GitCompareArrows /> Compare versions
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link href={`${base}/environments/${envId}`}>Open environment</Link>
           </Button>
@@ -311,6 +334,16 @@ export function VersionHistoryView() {
           </Card>
         </div>
       )}
+
+      <CompareVersionsDialog
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        environmentId={envId}
+        environmentName={env?.name ?? "this environment"}
+        versions={versions}
+        initialFrom={compareFrom}
+        initialTo={compareTo}
+      />
 
       <AlertDialog open={rollbackOpen} onOpenChange={setRollbackOpen}>
         <AlertDialogContent>
