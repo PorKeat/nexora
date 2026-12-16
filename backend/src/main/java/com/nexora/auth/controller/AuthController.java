@@ -135,7 +135,7 @@ public class AuthController {
         } catch (OAuthException ex) {
             return redirectToLogin(ex.getErrorCode());
         } catch (ApiException ex) {
-            return redirectToLogin("oauth_account_error");
+            return redirectToLogin("MFA_REQUIRED".equals(ex.getCode()) ? "mfa_required" : "oauth_account_error");
         }
     }
 

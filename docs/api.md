@@ -49,15 +49,15 @@ Every response carries `X-Request-Id`. API responses use `Cache-Control: no-stor
 | DELETE | `/sessions/{id}` | session + CSRF | Revokes one owned session → 204. Revoking current session clears cookies. |
 | POST | `/sessions/revoke-others` | session + CSRF | `{revoked}`. |
 | PATCH | `/profile` | session + CSRF | `{name}` → `UserView`. |
-| POST | `/password` | session + CSRF | `{currentPassword, newPassword}` → 204. Revokes other sessions and pending resets. |
+| POST | `/password` | session + CSRF | `{currentPassword, newPassword}` → 204. Revokes other sessions, pending resets, and all API tokens owned by the user. |
 | POST | `/forgot-password` | public | `{email}` → 202 `{message, devResetUrl?}`. `devResetUrl` only when `NEXORA_EXPOSE_RESET_TOKEN=true` (development). Always returns the same message. |
-| POST | `/reset-password` | public | `{token, newPassword}` → 204. Single-use token, 30 min. Revokes all sessions and CLI tokens. |
+| POST | `/reset-password` | public | `{token, newPassword}` → 204. Single-use token (row-locked), 30 min. Revokes all sessions and all API tokens (CLI + service). |
 | POST | `/mfa/setup` | session + CSRF | → `{secret, otpauthUri}`. Stores a pending secret encrypted under the master key; expires in 10 minutes. |
 | POST | `/mfa/confirm` | session + CSRF | `{code}` → `{recoveryCodes:[10]}` shown once. |
 | POST | `/mfa/disable` | session + CSRF | `{password, code}` → 204. `code` may be TOTP or unused recovery code. |
 | GET | `/oauth2/providers` | public | `{localEnabled, google, github}` — which sign-in methods are configured. |
 | GET | `/oauth2/{provider}` | public | `provider` = `google` or `github`; optional `?next=/app/...` or `/invite/...`. Sets a signed, HttpOnly `nexora_oauth_state` cookie (10 min, SameSite=Lax) → 302 to the provider's authorization endpoint. Google uses PKCE (S256). |
-| GET | `/oauth2/callback/{provider}` | public | Provider redirect URI (`${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/{provider}`). Validates state, exchanges code, requires a **verified** Google email or verified GitHub email, links/creates the user, sets session + CSRF cookies → 302 to `next` (default `/app`). Errors redirect to `/login?oauthError=...` (`access_denied`, `invalid_state`, `provider_unavailable`, `email_unavailable`, `email_not_verified`, `oauth_exchange_failed`, `profile_unavailable`, `oauth_failed`, `oauth_account_error`). |
+| GET | `/oauth2/callback/{provider}` | public | Provider redirect URI (`${NEXORA_APP_URL}/api/v1/auth/oauth2/callback/{provider}`). Validates state, exchanges code, requires a **verified** Google email or verified GitHub email, links/creates the user, sets session + CSRF cookies → 302 to `next` (default `/app`). Accounts with local MFA enabled are not signed in through OAuth — they redirect with `oauthError=mfa_required` and must use password + authenticator. Other errors redirect to `/login?oauthError=...` (`access_denied`, `invalid_state`, `provider_unavailable`, `email_unavailable`, `email_not_verified`, `oauth_exchange_failed`, `profile_unavailable`, `oauth_failed`, `oauth_account_error`). |
 
 Local password endpoints (`/register`, `/login`, `/cli/login`, `/password`, `/forgot-password`, `/reset-password`, `/mfa/*`) return 403 `LOCAL_AUTH_DISABLED` when `NEXORA_AUTH_LOCAL_ENABLED=false`; OAuth, `/me`, `/sessions`, `/profile`, and logout remain available. OAuth-created accounts have an unguessable random local password hash, so password login never succeeds for them. Linking an existing local account happens only when the provider returns the same verified email.
 
@@ -105,7 +105,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | PATCH | `/projects/{projectId}/members/{userId}` | project admin | `{role}`. |
 | DELETE | `/projects/{projectId}/members/{userId}` | project admin | Removes membership and explicit env grants. |
 | GET | `/projects/{projectId}/activity?limit=` | project member | Latest audit events for the project (≤50). |
-| POST | `/projects/{projectId}/environments` | project member | `{name, slug?, type?, description?, accessMode?, revealPolicy?}` → 201 `EnvironmentDetail`. Blocked on archived projects. A developer creating a `RESTRICTED` environment receives an explicit `DEVELOPER` grant for it. |
+| POST | `/projects/{projectId}/environments` | project member | `{name, slug?, type?, description?, accessMode?, revealPolicy?}` → 201 `EnvironmentDetail`. Blocked on archived projects. Defaults when omitted: `PRODUCTION`/`STAGING`/`CUSTOM` → `RESTRICTED` + `EXPLICIT`; `DEVELOPMENT`/`TESTING` → `OPEN` + `DEVELOPERS`. A developer creating a `RESTRICTED` environment receives an explicit `DEVELOPER` grant (no reveal). |
 | GET | `/projects/{projectId}/compare?base={envId}&target={envId}` | access to both envs | `CompareView`: summary counts, entries `SAME`/`CHANGED`/`ONLY_BASE`/`ONLY_TARGET`. Secret values are compared in backend memory and returned as `null` with mask flags. |
 
 ---
@@ -117,12 +117,12 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/environments/{envId}` | env access | `EnvironmentDetail` (404 when restricted and not granted). |
-| PATCH | `/environments/{envId}` | project admin | `{name?, description?, type?, accessMode?, revealPolicy?}`. |
+| PATCH | `/environments/{envId}` | project admin | `{name?, description?, type?, accessMode?, revealPolicy?}`. Switching `revealPolicy` away from `EXPLICIT` clears per-member reveal flags on all grants for that environment. |
 | DELETE | `/environments/{envId}` | project admin | Deletes the environment and its variables/versions (a project may have zero environments). |
 | GET | `/environments/{envId}/access` | project admin | `EnvironmentAccessView` with explicit project members, effective env role/reveal, and explicit grants. |
-| PUT | `/environments/{envId}/access/{userId}` | project admin | `{accessLevel: VIEWER\|DEVELOPER, canRevealSecrets}`. Target must be an explicit non-admin project member; project VIEWERs cannot receive developer or reveal access; admins always have full access. |
+| PUT | `/environments/{envId}/access/{userId}` | project admin | `{accessLevel: VIEWER\|DEVELOPER, canRevealSecrets}`. Target must be an explicit non-admin project member; project VIEWERs cannot receive developer or reveal access; `canRevealSecrets=true` requires `revealPolicy=EXPLICIT` (422 `REVEAL_POLICY_NOT_EXPLICIT` otherwise); admins always have full access. |
 | DELETE | `/environments/{envId}/access/{userId}` | project admin | Remove explicit grant. |
-| POST | `/environments/{envId}/copy` | source read (+ reveal if source has secrets), target write | `{targetEnvironmentId, mode: merge\|replace, message?}` → `{version, added, updated, deleted, unchanged, message}`. Same organization required. Source and target may be in different projects. |
+| POST | `/environments/{envId}/copy` | source read, target write (+ reveal in source if source has secrets, and in target if a copied key overwrites a target secret) | `{targetEnvironmentId, mode: merge\|replace, message?}` → `{version, added, updated, deleted, unchanged, message}`. Same organization required. Source and target may be in different projects. |
 
 ### Effective access model
 
@@ -130,7 +130,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 - Other users need a `project_members` row. `projectRole` = `ADMIN`, `DEVELOPER`, or `VIEWER`.
 - `OPEN` env: project members can read; project DEVELOPER/ADMIN can write.
 - `RESTRICTED` env: project admins and explicit grantees only. A grant never elevates a project VIEWER; explicit access levels only narrow a project role (`VIEWER`/`DEVELOPER`).
-- Reveal: project/org admins always; otherwise `DEVELOPERS` (requires effective env DEVELOPER+), `ADMINS` (no), or `EXPLICIT` (grant with `canRevealSecrets=true`, project role ≥ DEVELOPER). Project VIEWERs can never reveal.
+- Reveal: project/org admins always; otherwise `DEVELOPERS` (requires effective env DEVELOPER+), `ADMINS` (no), or `EXPLICIT` (grant with `canRevealSecrets=true`, project role ≥ DEVELOPER). Project VIEWERs can never reveal. Per-member reveal flags are only accepted under `EXPLICIT` and are cleared when switching to another policy.
 - Archived project → all env writes blocked, reads remain available.
 
 ---
@@ -143,12 +143,12 @@ Variable keys must match `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Values ≤64 KiB. Max
 |---|---|---|---|
 | GET | `/variables?search=&secret=&type=&sort=key\|updatedAt\|createdAt\|valueType&order=asc\|desc&page=&size=` | env read | Paged list (size ≤200). Non-secret `value` included; secret `value` omitted. |
 | POST | `/variables` | env write | `{key, value, isSecret?, valueType?, description?, tags?, expiresAt?, message?}` → 201 `VariableView`. New secret classification defaults to a conservative name heuristic when omitted. Duplicate key → 409 `VARIABLE_EXISTS`. |
-| PATCH | `/variables/{varId}` | env write | Partial `{key?, value?, valueType?, isSecret?, description?, tags?, expiresAt?, clearExpiry?, message?}`. Secret value omitted = unchanged. Renames re-encrypt because AAD binds the key name. Creates a new version only if something changed. Changing a secret's value sets `rotatedAt`. |
+| PATCH | `/variables/{varId}` | env write; env reveal for sensitive changes to an existing secret | Partial `{key?, value?, valueType?, isSecret?, description?, tags?, expiresAt?, clearExpiry?, message?}`. Secret value omitted = unchanged. For an existing secret, changing `key`, `value`, `valueType`, or `isSecret` requires reveal permission (`403 SECRET_REVEAL_FORBIDDEN`); metadata-only edits work without decrypting or rewriting the ciphertext. Renames re-encrypt because AAD binds the key name. Creates a new version only if something changed. Changing a secret's value sets `rotatedAt`. |
 | DELETE | `/variables/{varId}` | env write | Creates a version without the variable. |
 | POST | `/variables/{varId}/reveal` | env reveal | → 200 `{id,key,value,revealedAt}`. Audited (`SECRET_REVEALED`), notifies admins, emits `secret.revealed` webhook without the value. Non-secret → 400 `NOT_SECRET`. |
-| POST | `/variables/{varId}/rotate` | env write | `{value, expiresAt?, clearExpiry?, message?}`. Value must differ from current. Creates a version flagged `secretRotated` and audit `SECRET_ROTATED`. |
+| POST | `/variables/{varId}/rotate` | env write + reveal | `{value, expiresAt?, clearExpiry?, message?}`. Value must differ from current. Creates a version flagged `secretRotated` and audit `SECRET_ROTATED`. |
 | GET | `/variables/{varId}/history` | env read | Last 50 `variable_versions` entries for the variable, secret values masked, with version numbers. |
-| POST | `/variables/import` | env write | `{format: env\|json\|yaml, content, mode: merge\|replace, secretMode: auto\|all\|none, message?}` → `{version, added, updated, deleted, unchanged, total, message}`. Max 1 MiB. `.env` parser handles comments, `export`, single/double quotes, escapes (`\n \r \t \\ \" \$ \' \uXXXX`), multiline quoted values, BOM/CRLF. Duplicate keys → 422 `DUPLICATE_VARIABLE` with key list. Replace deletes keys absent from the import. |
+| POST | `/variables/import` | env write; env reveal when overwriting an existing secret key | `{format: env\|json\|yaml, content, mode: merge\|replace, secretMode: auto\|all\|none, message?}` → `{version, added, updated, deleted, unchanged, total, message}`. Max 1 MiB. `.env` parser handles comments, `export`, single/double quotes, escapes (`\n \r \t \\ \" \$ \' \uXXXX`), multiline quoted values, BOM/CRLF. Duplicate keys → 422 `DUPLICATE_VARIABLE` with key list. Replace deletes keys absent from the import. Importing over an existing secret requires reveal permission (`SECRET_REVEAL_FORBIDDEN`); new keys may still be added with write access. |
 | GET | `/variables/export?format=env\|json\|yaml&includeSecrets=false` | env read; reveal for `includeSecrets=true` | File download (`Content-Disposition: attachment`). When `includeSecrets=false`, secret keys are exported with empty values. With `true`, decryption is audited (`CONFIG_EXPORTED`, `exportedSecrets`), admins notified, and `secret.revealed` webhook emitted. |
 
 ### Version history (`/api/v1/environments/{envId}`)
@@ -158,7 +158,7 @@ Variable keys must match `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Values ≤64 KiB. Max
 | GET | `/versions?page=&size=` | env read | Paged newest-first `{version, message, summary:{added,updated,deleted,rotated}, variableCount, createdBy, createdAt}`. |
 | GET | `/versions/compare?from={old}&to={new}` | env read | Compare two snapshots: `{from, to, summary:{total, same, changed, added, removed}, entries:[{key, status: SAME\|CHANGED\|ADDED\|REMOVED, changed, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, oldValueType?, newValueType?}]}`. Secret values are compared server-side and never returned (`null` with mask flags). |
 | GET | `/versions/{versionNumber}` | env read | `{version, message, summary, variableCount, createdBy, createdAt, changes:[{key, operation, changedFields, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, secretRotated}]}`. Secret values are `null` with mask flags. |
-| POST | `/versions/{versionNumber}/rollback` | env write | `{message?}` → `{version, rolledBackTo, added, updated, deleted, unchanged}`. Restores the complete snapshot as a **new** version; secret values are decrypted server-side, re-encrypted under the active DEK, and never returned. |
+| POST | `/versions/{versionNumber}/rollback` | env write; env reveal if the target snapshot contains secrets | `{message?}` → `{version, rolledBackTo, added, updated, deleted, unchanged}`. Restores the complete snapshot as a **new** version; secret values are decrypted server-side, re-encrypted under the active DEK, and never returned. Rolling back to a snapshot containing secrets without reveal access returns `SECRET_REVEAL_FORBIDDEN`. |
 
 Every change increments `environments.version` under a `SELECT … FOR UPDATE` row lock and writes: `environment_versions` row, full `environment_version_variables` snapshot (ciphertext duplicated for secrets), per-key `variable_versions` records, audit event, in-app notifications, and webhook outbox rows — all in one transaction.
 

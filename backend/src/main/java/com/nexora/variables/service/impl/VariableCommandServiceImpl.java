@@ -179,7 +179,8 @@ public class VariableCommandServiceImpl implements VariableCommandService {
 
         String oldKey = variable.getKey();
         String newKey = request.key() != null ? VariableRules.validateKey(request.key()) : oldKey;
-        if (!newKey.equals(oldKey)) {
+        boolean keyChanged = !newKey.equals(oldKey);
+        if (keyChanged) {
             variableRepository.findByEnvironmentIdAndKey(environmentId, newKey)
                     .filter(other -> !other.getId().equals(variableId))
                     .ifPresent(other -> {
@@ -188,14 +189,20 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         }
         ValueType oldType = variable.getValueType();
         ValueType newType = request.valueType() != null ? request.valueType() : oldType;
+        boolean typeChanged = newType != oldType;
         boolean oldSecret = variable.isSecret();
         boolean newSecret = request.isSecret() != null ? request.isSecret() : oldSecret;
-        String oldPlain = readPlain(orgId, variable);
-        String effectiveValue = request.value() != null ? request.value() : oldPlain;
-        validateValue(effectiveValue, newType);
-        boolean valueChanged = request.value() != null && !effectiveValue.equals(oldPlain);
+        boolean classificationChanged = newSecret != oldSecret;
+        boolean valueProvided = request.value() != null;
+        // Decrypting an existing secret or turning it into plain configuration requires reveal permission.
+        boolean touchesSecretMaterial = oldSecret && (valueProvided || keyChanged || typeChanged || !newSecret);
+        if (touchesSecretMaterial && !info.canReveal()) {
+            throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN",
+                    "You need permission to reveal secrets in this environment to change a secret value, key, type, or classification");
+        }
+
         String description = request.description() != null ? VariableRules.validateDescription(request.description()) : variable.getDescription();
-        List<String> tags = request.tags() != null ? VariableRules.normalizeTags(request.tags()) : new ArrayList<>(variable.getTags());
+        List<String> tags = request.tags() != null ? VariableRules.normalizeTags(request.tags()) : new ArrayList<>(variable.getTags() == null ? List.of() : variable.getTags());
         if (Boolean.TRUE.equals(request.clearExpiry()) && request.expiresAt() != null) {
             throw ApiException.unprocessable("INVALID_EXPIRY", "Cannot set and clear the expiry at the same time");
         }
@@ -203,14 +210,27 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         Instant newExpires = Boolean.TRUE.equals(request.clearExpiry()) ? null
                 : (request.expiresAt() != null ? request.expiresAt() : variable.getExpiresAt());
 
+        String oldPlain = null;
+        if (!oldSecret) {
+            oldPlain = variable.getPlainValue() == null ? "" : variable.getPlainValue();
+        } else if (touchesSecretMaterial) {
+            oldPlain = readPlain(orgId, variable);
+        }
+        String effectiveValue = valueProvided ? request.value() : oldPlain;
+        boolean valueChanged = false;
+        if (!oldSecret || touchesSecretMaterial) {
+            validateValue(effectiveValue, newType);
+            valueChanged = valueProvided && !effectiveValue.equals(oldPlain);
+        }
+
         List<String> changedFields = new ArrayList<>();
-        if (!newKey.equals(oldKey)) {
+        if (keyChanged) {
             changedFields.add("key");
         }
-        if (newType != oldType) {
+        if (typeChanged) {
             changedFields.add("valueType");
         }
-        if (newSecret != oldSecret) {
+        if (classificationChanged) {
             changedFields.add("isSecret");
         }
         if (valueChanged) {
@@ -236,7 +256,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         variable.setTags(new ArrayList<>(tags));
         variable.setExpiresAt(newExpires);
         if (newSecret) {
-            boolean needsEncrypt = !oldSecret || valueChanged || !newKey.equals(oldKey);
+            boolean needsEncrypt = !oldSecret || valueChanged || keyChanged;
             if (needsEncrypt) {
                 EncryptedPayload encrypted = crypto.encrypt(orgId, "variable", newKey, effectiveValue);
                 variable.setSecretCiphertext(encrypted.ciphertext());
@@ -266,7 +286,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         VersioningService.RecordedVersion version = versioningService.recordChangeSet(env, message, List.of(change), actor);
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("key", newKey);
-        if (!newKey.equals(oldKey)) {
+        if (keyChanged) {
             meta.put("previousKey", oldKey);
         }
         meta.put("changedFields", changedFields);
@@ -306,6 +326,10 @@ public class VariableCommandServiceImpl implements VariableCommandService {
                                      RotateVariableRequest request) {
         EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
         requireWritable(info);
+        if (!info.canReveal()) {
+            throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN",
+                    "You need permission to reveal secrets in this environment to rotate a secret");
+        }
         Environment env = lockEnvironment(environmentId);
         EnvironmentVariable variable = variableRepository.findByIdAndEnvironmentId(variableId, environmentId)
                 .orElseThrow(() -> ApiException.notFound("Variable"));
@@ -384,6 +408,12 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         Instant now = clock.instant();
         Map<String, EnvironmentVariable> current = new HashMap<>();
         variableRepository.findByEnvironmentIdOrderByKeyAsc(environmentId).forEach(v -> current.put(v.getKey(), v));
+        boolean touchesExistingSecret = current.values().stream()
+                .anyMatch(existing -> existing.isSecret() && parsed.containsKey(existing.getKey()));
+        if (touchesExistingSecret && !info.canReveal()) {
+            throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN",
+                    "You need permission to reveal secrets in this environment to overwrite existing secrets");
+        }
 
         int added = 0, updated = 0, deleted = 0, unchanged = 0;
         List<ChangeRecord> changes = new ArrayList<>();
@@ -507,6 +537,12 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         boolean sourceHasSecrets = sourceVariables.stream().anyMatch(EnvironmentVariable::isSecret);
         if (sourceHasSecrets && !source.canReveal()) {
             throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN", "You need permission to reveal secrets in the source environment to copy variables");
+        }
+        Set<String> sourceKeySet = sourceVariables.stream().map(EnvironmentVariable::getKey).collect(java.util.stream.Collectors.toSet());
+        boolean touchesTargetSecret = targetMap.values().stream()
+                .anyMatch(existing -> existing.isSecret() && sourceKeySet.contains(existing.getKey()));
+        if (touchesTargetSecret && !target.canReveal()) {
+            throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN", "You need permission to reveal secrets in the target environment to copy over its existing secrets");
         }
         int added = 0, updated = 0, deleted = 0, unchanged = 0;
         List<ChangeRecord> changes = new ArrayList<>();
@@ -637,6 +673,10 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         UUID orgId = info.project().getOrganizationId();
         Instant now = clock.instant();
         List<EnvironmentVersionVariable> snapshot = snapshotRepository.findByEnvironmentVersionIdOrderByKeyAsc(targetVersion.getId());
+        if (!info.canReveal() && snapshot.stream().anyMatch(EnvironmentVersionVariable::isSecret)) {
+            throw ApiException.forbidden("SECRET_REVEAL_FORBIDDEN",
+                    "You need permission to reveal secrets in this environment to restore a snapshot containing secrets");
+        }
         Map<String, EnvironmentVersionVariable> snapshotByKey = new HashMap<>();
         snapshot.forEach(s -> snapshotByKey.put(s.getKey(), s));
         Map<String, EnvironmentVariable> currentByKey = new HashMap<>();

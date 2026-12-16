@@ -22,15 +22,22 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import org.apache.commons.codec.binary.Base32;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -261,6 +268,25 @@ class OAuthIntegrationTest {
         assertEquals(existingUserId, me.path("user").path("id").asText());
         assertEquals(1, me.path("organizations").size());
         assertEquals("OAuth Link Org", me.path("organizations").get(0).path("name").asText());
+
+        // Once MFA is enabled, OAuth cannot bypass the local password + authenticator flow.
+        String csrf = cookieValue(registered, "nexora_csrf");
+        MvcResult setupResult = mvc.perform(post("/api/v1/auth/mfa/setup")
+                        .cookie(new Cookie("nexora_session", session), new Cookie("nexora_csrf", csrf))
+                        .header("X-CSRF-Token", csrf))
+                .andExpect(status().isOk()).andReturn();
+        String totpSecret = json(setupResult).path("secret").asText();
+        String totpCode = totp(totpSecret, Instant.now().getEpochSecond() / 30);
+        mvc.perform(post("/api/v1/auth/mfa/confirm")
+                        .cookie(new Cookie("nexora_session", session), new Cookie("nexora_csrf", csrf))
+                        .header("X-CSRF-Token", csrf)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("code", totpCode))))
+                .andExpect(status().isOk());
+        Start mfaLogin = start("google", "/app");
+        Callback mfaCallback = callback("google", "google-link-code", mfaLogin.state(), mfaLogin.rawStateCookie());
+        assertEquals("http://localhost:3000/login?oauthError=mfa_required", mfaCallback.location());
+        assertNull(mfaCallback.sessionCookie());
     }
 
     @Test
@@ -453,6 +479,20 @@ class OAuthIntegrationTest {
 
     private static String base64Url(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String totp(String secret, long step) throws Exception {
+        byte[] key = new Base32().decode(secret.toUpperCase(Locale.ROOT));
+        byte[] counter = ByteBuffer.allocate(8).putLong(step).array();
+        Mac mac = Mac.getInstance("HmacSHA1");
+        mac.init(new SecretKeySpec(key, "HmacSHA1"));
+        byte[] hash = mac.doFinal(counter);
+        int offset = hash[hash.length - 1] & 0x0F;
+        int binary = ((hash[offset] & 0x7F) << 24)
+                | ((hash[offset + 1] & 0xFF) << 16)
+                | ((hash[offset + 2] & 0xFF) << 8)
+                | (hash[offset + 3] & 0xFF);
+        return String.format(Locale.ROOT, "%06d", binary % 1_000_000);
     }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {

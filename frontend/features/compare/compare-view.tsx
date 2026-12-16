@@ -308,7 +308,7 @@ export function EnvironmentCompareView() {
         open={copyOpen}
         onOpenChange={setCopyOpen}
         source={{ id: data?.base.id ?? baseId, name: data?.base.name ?? baseEnv?.name ?? "Base", secretCount: hasBaseSecrets ? 1 : 0, canReveal: data?.base.canReveal ?? false }}
-        targets={envs.map((e) => ({ id: e.id, name: e.name, canWrite: e.canWrite }))}
+        targets={envs.map((e) => ({ id: e.id, name: e.name, canWrite: e.canWrite, secretCount: e.secretCount, canReveal: e.canReveal }))}
         fixedTargetId={targetId}
       />
     </div>

@@ -4,15 +4,15 @@
 
 | Layer | Command | Scope | Result (last local run) |
 |---|---|---|---|
-| Backend unit | `cd backend && ./gradlew test` | Dotenv parser/formatter rules, validation, master keyring loading/rotation id semantics, rate-limit filter | 10 tests, pass |
-| Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation | 10 end-to-end flows, pass (~25 s) |
+| Backend unit | `cd backend && ./gradlew test` | Dotenv parser/formatter rules, validation, master keyring loading/rotation id semantics, rate-limit filter, webhook URL SSRF validator | 13 tests, pass |
+| Backend integration | same (Testcontainers `postgres:17-alpine`, MockMvc, real Flyway + JPA + Spring Security filters) | Full HTTP stack incl. auth, CSRF, RBAC, encryption, sync, MFA, audit, webhooks, DEK rotation, secret-write isolation, policy guards | 13 end-to-end flows, pass (~27 s) |
 | OAuth integration | same (`OAuthIntegrationTest`, local mock Google/GitHub HTTP provider) | Provider discovery, Google PKCE + state cookie, account creation/reuse/linking, GitHub verified-email fallback, state tamper/error redirects, social-only local-auth blocking | 6 tests, pass |
 | Frontend static | `cd frontend && npm run lint && npm run typecheck && npm run build` | ESLint (next/core-web-vitals + TS), TypeScript 5.9 strict (`noUncheckedIndexedAccess`, no `any` in app code), production Next.js build of every route | pass, all routes built (8 public pages prerendered; `/` and all `/app/**` routes dynamic) |
 | CLI | `cd cli && go vet ./... && go test ./... -count=1` | 109 tests across `api`, `config`, `env`, `diff`, `sync`, `cli` packages using in-memory HTTP fakes and `httptest` servers | pass |
 | CLI cross-build | `cd cli && make cross` | Static `CGO_ENABLED=0` builds for linux/darwin/windows × amd64/arm64 | pass |
 | CI workflow | `.github/workflows/ci.yml` | Runs all of the above + Compose config validation + `kubectl kustomize deploy/k8s` | defined |
 
-Total backend tests: **26** (10 unit + 10 integration + 6 OAuth integration). No test relies on a live external service other than Docker for Testcontainers; OAuth tests use a local mock Google/GitHub HTTP provider. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
+Total backend tests: **32** (13 unit + 13 integration + 6 OAuth integration). No test relies on a live external service other than Docker for Testcontainers; OAuth tests use a local mock Google/GitHub HTTP provider. Unit tests mirror the feature packages (`variables/support`, `secrets/config`, `auth/security`); `NexoraIntegrationTest` exercises the full Spring MVC + Security + JPA stack. The backend builds with the Gradle wrapper (Spring Boot 4.2, Java 25) and follows feature-first MVC layering (`controller` → `service` interface → `service/impl` implementation).
 
 ### Backend integration flows (`NexoraIntegrationTest`)
 
@@ -26,6 +26,9 @@ Total backend tests: **26** (10 unit + 10 integration + 6 OAuth integration). No
 7. **`dekRotationRewrapsAndKeepsSecretsReadable`** — security overview counts and no key material, non-admin blocked, DEK rotation re-encrypts live secrets + snapshots, ciphertext changed, old DEK retired, all references moved to new DEK, reveal still works after rotation, rollback restores snapshot after rotation and re-encrypts with the new DEK, idempotent KEK re-wrap counts, key history two DEKs.
 8. **`signedWebhookDeliveryNeverLeaksSecrets`** — signing secret returned once + stored encrypted, `environment.updated` delivery with HMAC-SHA256 signature match, payload excludes values, `secret.revealed` delivery without value, `webhook.test`, delivery history SUCCESS/response 200, cross-org webhook management blocked, disable + delete.
 9. **`mfaKekRewrapQueryIsScopedToOrganization`** — legacy-KEK MFA rewrap candidates are limited to members of the organization being re-wrapped; another organization's user is never returned.
+10. **`secretWritesWithoutRevealAreBlockedAndMetadataStillWorks`** — a write-only developer cannot downgrade, overwrite, rename, rotate, import over, roll back, or copy over secrets (403 `SECRET_REVEAL_FORBIDDEN`); metadata-only edits succeed without decrypting or rewriting ciphertext; explicit reveal grant restores intentional access.
+11. **`environmentPoliciesDefaultSecurelyAndExplicitRevealIsGuarded`** — PRODUCTION/CUSTOM default to `RESTRICTED` + `EXPLICIT`, DEVELOPMENT defaults to `OPEN` + `DEVELOPERS`, explicit access override on STAGING reveals only via explicit grants; per-member reveal is rejected outside `EXPLICIT` and switching away from `EXPLICIT` clears existing reveal flags.
+12. **`passwordResetAndChangeRevokeAllApiTokens`** — password reset and password change both revoke service/CLI API tokens immediately (bearer call flips 200 → 401); reset token single-use remains enforced.
 
 ### CLI test coverage (109 tests)
 
@@ -52,6 +55,7 @@ During development, a Playwright script drove the real dashboard at `1440×960` 
 - Light/dark theme toggle persisted; mobile-width layout (in-app browser) checked on the secrets overview, projects, project overview, environment variables, and login.
 - No console errors in authenticated flows; unauthenticated public pages log one expected `401` from the `/auth/me` session probe.
 - Whole-UI pass against the production containers (1440×950 light/dark plus 390×844 mobile): all 18 authenticated pages had zero visible native selects/date inputs, all forms used `noValidate`, no horizontal page overflow, and no console errors; custom Radix Select, team invite dialog, token dialog input sizing, secret masking + reveal, and trimmed copy were verified. Sending spoofed `X-Forwarded-For` / `X-Real-IP` headers through the Next.js proxy was ignored and the audit log recorded only the proxy address.
+- Environment policy UI pass (production containers): new-environment dialog opens with secure `CUSTOM` → Restricted + Explicit preset, auto-switches presets when Type changes (Development → Open + Developers, Production → Restricted + Explicit), shows an Apply action and warning on manual downgrade, creates environments with the expected policy, and the Access & secret policy dialog updates reveal controls dynamically when policy is saved (switches enabled only under Explicit, disabled under Developers/Admins). A write-only project developer sees secret material locked in the edit dialog, cannot rotate, and can still edit metadata.
 
 **Production containers:** the full Docker Compose stack (`postgres:17-alpine`, backend image on the `prod` profile with ECS JSON logs, dashboard standalone image served on port 3100) was built and started, all three health checks reached `healthy`, and a Playwright run against the production containers verified: root login redirect, login, direct `/app` reload, creating a project and environment variable, and revealing the secret after re-reading it from PostgreSQL. This run also caught and fixed a real production-only issue: using `/app` as the frontend Docker `WORKDIR` triggered a Next.js/webpack module-ID collision between `app/layout.tsx` and `app/app/layout.tsx` (SSR rendered the dashboard shell for every route). The runtime workdir is now `/web`; additionally, auth/theme hooks fall back safely during SSR and all `/app` routes are dynamic (`force-dynamic`) so authenticated shells are never statically prerendered.
 
@@ -77,6 +81,11 @@ Screenshots captured from these runs are in `docs/screenshots/`. Browser automat
 | Input validation | Flows 3/4 (key regex, formats, duplicates, limits); Bean Validation |
 | Sync conflict prevention | Flow 4 (stale base → 409, both writers serialized via row lock) |
 | Pull doesn't leak values on 304 or without permission | Flow 4, ETag tests; CLI tests |
+| Write-only members cannot read or downgrade secrets | Flow 10 (downgrade/value/key/rotate/import/rollback/copy over secrets blocked; metadata edits leave ciphertext unchanged) |
+| Secure policy defaults and explicit-reveal guard | Flow 11 + frontend policy dialog browser pass |
+| Password reset/change revokes all API tokens | Flow 12 |
+| OAuth cannot bypass local MFA | `OAuthIntegrationTest.googleOAuthLinksExistingLocalAccountByVerifiedEmail` (MFA-enabled account → `oauthError=mfa_required`) |
+| Webhook SSRF ranges | `WebhookUrlValidatorTest` (CGNAT, documentation, reserved, IPv6 NAT64/6to4/ULA blocked by default) |
 
 ## 4. Known test gaps / next steps
 

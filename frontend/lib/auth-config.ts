@@ -68,6 +68,8 @@ export function oauthErrorMessage(code: string | null): string | null {
     case "email_unavailable":
     case "email_not_verified":
       return "We couldn't read a verified email address from that account. Verify your email with the provider and try again.";
+    case "mfa_required":
+      return "Multi-factor authentication is required for this account. Sign in with your email, password, and authenticator code.";
     case "oauth_exchange_failed":
     case "profile_unavailable":
     case "oauth_failed":

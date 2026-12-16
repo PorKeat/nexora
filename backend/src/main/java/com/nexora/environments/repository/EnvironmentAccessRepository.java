@@ -29,4 +29,8 @@ public interface EnvironmentAccessRepository extends JpaRepository<EnvironmentAc
     @Modifying
     @Query(value = "delete from environment_access ea using environments e, projects p where ea.environment_id = e.id and e.project_id = p.id and ea.user_id = :userId and p.organization_id = :organizationId", nativeQuery = true)
     int deleteByUserIdInOrganization(@Param("userId") UUID userId, @Param("organizationId") UUID organizationId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update EnvironmentAccess a set a.canRevealSecrets = false where a.environmentId = :environmentId and a.canRevealSecrets = true")
+    int clearRevealFlags(@Param("environmentId") UUID environmentId);
 }

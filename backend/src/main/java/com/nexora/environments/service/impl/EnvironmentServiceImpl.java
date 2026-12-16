@@ -129,10 +129,15 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         env.setProjectId(projectId);
         env.setName(name);
         env.setSlug(slug);
-        env.setType(request.type() == null ? EnvironmentType.CUSTOM : request.type());
+        EnvironmentType type = request.type() == null ? EnvironmentType.CUSTOM : request.type();
+        AccessMode accessMode = request.accessMode() == null ? defaultPolicy(type).accessMode() : request.accessMode();
+        RevealPolicy revealPolicy = request.revealPolicy() == null
+                ? defaultRevealPolicy(type, accessMode)
+                : request.revealPolicy();
+        env.setType(type);
         env.setDescription(request.description() == null ? "" : trimDescription(request.description()));
-        env.setAccessMode(request.accessMode() == null ? AccessMode.OPEN : request.accessMode());
-        env.setRevealPolicy(request.revealPolicy() == null ? RevealPolicy.DEVELOPERS : request.revealPolicy());
+        env.setAccessMode(accessMode);
+        env.setRevealPolicy(revealPolicy);
         env.setPosition(environmentRepository.maxPosition(projectId) + 1);
         env.setVersion(0);
         env.setCreatedBy(actor.userId());
@@ -222,15 +227,26 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             env.setAccessMode(request.accessMode());
             changed.put("accessMode", request.accessMode().name());
         }
+        boolean revealPolicyChanged = false;
         if (request.revealPolicy() != null && request.revealPolicy() != env.getRevealPolicy()) {
             env.setRevealPolicy(request.revealPolicy());
             changed.put("revealPolicy", request.revealPolicy().name());
+            revealPolicyChanged = true;
         }
         if (!changed.isEmpty()) {
             env.setUpdatedAt(clock.instant());
             environmentRepository.save(env);
+            if (revealPolicyChanged && env.getRevealPolicy() != RevealPolicy.EXPLICIT) {
+                int cleared = environmentAccessRepository.clearRevealFlags(environmentId);
+                if (cleared > 0) {
+                    changed.put("clearedRevealGrants", cleared);
+                }
+            }
             auditService.record(actor, info.project().getOrganizationId(), info.project().getId(), env.getId(),
                     "ENVIRONMENT_UPDATED", "environment", env.getId(), changed);
+        } else if (env.getRevealPolicy() != RevealPolicy.EXPLICIT) {
+            // Defensive cleanup for legacy rows: reveal flags only apply under EXPLICIT.
+            environmentAccessRepository.clearRevealFlags(environmentId);
         }
         return getEnvironment(principal, environmentId);
     }
@@ -311,6 +327,10 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         boolean canReveal = Boolean.TRUE.equals(request.canRevealSecrets());
         if (projectMember.getRole() == ProjectRole.VIEWER && (request.accessLevel() == EnvAccessLevel.DEVELOPER || canReveal)) {
             throw ApiException.unprocessable("PROJECT_ROLE_TOO_LOW", "Project viewers cannot receive developer or secret-reveal access");
+        }
+        if (canReveal && info.environment().getRevealPolicy() != RevealPolicy.EXPLICIT) {
+            throw ApiException.unprocessable("REVEAL_POLICY_NOT_EXPLICIT",
+                    "Per-member reveal requires the Explicit secret reveal policy");
         }
         Instant now = clock.instant();
         EnvironmentAccess access = environmentAccessRepository.findByEnvironmentIdAndUserId(environmentId, userId).orElse(null);
@@ -483,6 +503,25 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     private EnvGrantView toGrantView(EnvironmentAccess grant, ProjectRole projectRole, User user) {
         return new EnvGrantView(grant.getUserId(), user == null ? "Unknown user" : user.getName(),
                 user == null ? "" : user.getEmail(), grant.getAccessLevel(), grant.isCanRevealSecrets(), projectRole);
+    }
+
+    private record PolicyDefaults(AccessMode accessMode, RevealPolicy revealPolicy) {
+    }
+
+    private static PolicyDefaults defaultPolicy(EnvironmentType type) {
+        boolean collaborative = type == EnvironmentType.DEVELOPMENT || type == EnvironmentType.TESTING;
+        return collaborative
+                ? new PolicyDefaults(AccessMode.OPEN, RevealPolicy.DEVELOPERS)
+                : new PolicyDefaults(AccessMode.RESTRICTED, RevealPolicy.EXPLICIT);
+    }
+
+    private static RevealPolicy defaultRevealPolicy(EnvironmentType type, AccessMode accessMode) {
+        if (accessMode == AccessMode.RESTRICTED) {
+            return RevealPolicy.EXPLICIT;
+        }
+        return type == EnvironmentType.DEVELOPMENT || type == EnvironmentType.TESTING
+                ? RevealPolicy.DEVELOPERS
+                : RevealPolicy.EXPLICIT;
     }
 
     private static String validateEnvironmentName(String raw) {

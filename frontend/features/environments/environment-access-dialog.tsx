@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Lock, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Eye, Lock, Save, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -23,15 +23,25 @@ import { OrgRoleBadge, ProjectRoleBadge } from "@/components/domain";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { titleCase } from "@/lib/utils";
 import type { AccessMode, EnvAccessLevel, EnvironmentAccessView, EnvironmentDetail, ProjectMemberEnvAccess, RevealPolicy } from "@/types/api";
+import {
+  accessModeDescription,
+  policySummary,
+  policyWarning,
+  recommendedPolicy,
+  revealPolicyDescription,
+  revealPolicyLabel,
+} from "@/features/environments/policy-presets";
 
 function AccessMemberRow({
   member,
   envId,
   accessMode,
+  revealPolicy,
 }: {
   member: ProjectMemberEnvAccess;
   envId: string;
   accessMode: AccessMode;
+  revealPolicy: RevealPolicy;
 }) {
   const queryClient = useQueryClient();
   const eligible = !member.implicitAdmin && member.projectRole !== "ADMIN";
@@ -47,17 +57,23 @@ function AccessMemberRow({
   }, [member.explicitGrant]);
 
   const viewerProjectRole = member.projectRole === "VIEWER";
+  const revealAllowed = revealPolicy === "EXPLICIT" && !viewerProjectRole;
+  const desiredReveal = revealAllowed && canReveal;
   const differsFromGrant = member.explicitGrant
-    ? level !== member.explicitGrant.accessLevel || canReveal !== member.explicitGrant.canRevealSecrets
+    ? level !== member.explicitGrant.accessLevel || desiredReveal !== member.explicitGrant.canRevealSecrets
     : true;
-  const canSave = eligible && (touched || differsFromGrant) && !busy;
+  const needsGrant = !member.explicitGrant
+    && (accessMode === "RESTRICTED" || (revealPolicy === "EXPLICIT" && !viewerProjectRole));
+  const canSave = eligible && !busy && (viewerProjectRole
+    ? accessMode === "RESTRICTED" && !member.explicitGrant
+    : touched || (!!member.explicitGrant && differsFromGrant) || needsGrant);
 
   async function save() {
     setBusy(true);
     try {
       await apiFetch<EnvironmentAccessView>(`/environments/${envId}/access/${member.userId}`, {
         method: "PUT",
-        body: { accessLevel: level, canRevealSecrets: canReveal },
+        body: { accessLevel: level, canRevealSecrets: desiredReveal },
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["env-access", envId] }),
@@ -128,13 +144,16 @@ function AccessMemberRow({
                 ]}
               />
               <span className="h-4 w-px bg-border" />
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+              <label
+                className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground"
+                title={revealPolicy === "EXPLICIT" ? undefined : "Per-member reveal requires the Explicit grants only policy"}
+              >
                 <Eye className="h-3 w-3" /> Reveal
                 <Switch
-                  checked={canReveal}
-                  disabled={viewerProjectRole || busy}
+                  checked={desiredReveal}
+                  disabled={!revealAllowed || busy}
                   onCheckedChange={(checked) => { setCanReveal(checked); setTouched(true); }}
-                  aria-label={`Allow ${member.name} to reveal secrets`}
+                  aria-label={revealAllowed ? `Allow ${member.name} to reveal secrets` : "Reveal is controlled by the environment policy"}
                 />
               </label>
             </div>
@@ -194,6 +213,9 @@ export function EnvironmentAccessDialog({
   }, [envQuery.data]);
 
   const policyDirty = !!envQuery.data && (accessMode !== envQuery.data.accessMode || revealPolicy !== envQuery.data.revealPolicy);
+  const recommended = envQuery.data ? recommendedPolicy(envQuery.data.type) : null;
+  const recommendedApplied = !!recommended && accessMode === recommended.accessMode && revealPolicy === recommended.revealPolicy;
+  const warning = envQuery.data && policyDirty ? policyWarning(envQuery.data.type, accessMode, revealPolicy) : null;
 
   async function savePolicy() {
     if (!environmentId) return;
@@ -225,7 +247,7 @@ export function EnvironmentAccessDialog({
             {accessQuery.data ? <span className="font-normal text-muted-foreground">· {accessQuery.data.environmentName}</span> : null}
           </DialogTitle>
           <DialogDescription>
-            Control who can read or write this environment and who is allowed to reveal its encrypted secrets. Changes apply immediately.
+            Who can read, write, and reveal secrets. Changes apply immediately.
           </DialogDescription>
         </DialogHeader>
 
@@ -253,9 +275,7 @@ export function EnvironmentAccessDialog({
                       { value: "RESTRICTED", label: "Restricted — explicit grants only" },
                     ]}
                   />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {accessMode === "OPEN" ? "Any project member can read. Developers and admins can write." : "Only project admins and explicitly granted members can see this environment."}
-                  </p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{accessModeDescription(accessMode)}</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="policy-reveal" className="text-xs text-muted-foreground">Secret reveal policy</Label>
@@ -264,19 +284,39 @@ export function EnvironmentAccessDialog({
                     value={revealPolicy}
                     onValueChange={(value) => setRevealPolicy(value as RevealPolicy)}
                     options={[
-                      { value: "DEVELOPERS", label: "Developers & admins with write access" },
-                      { value: "ADMINS", label: "Project admins only" },
-                      { value: "EXPLICIT", label: "Explicit per-member reveal grants" },
+                      { value: "DEVELOPERS", label: "Developers & admins" },
+                      { value: "ADMINS", label: "Admins only" },
+                      { value: "EXPLICIT", label: "Explicit grants only" },
                     ]}
                   />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {revealPolicy === "DEVELOPERS" && "Developers with developer access to this environment can reveal secrets."}
-                    {revealPolicy === "ADMINS" && "Only project and organization admins can reveal secrets."}
-                    {revealPolicy === "EXPLICIT" && "Only members explicitly granted “Reveal” below (plus admins) can reveal secrets."}
-                  </p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{revealPolicyDescription(revealPolicy)}</p>
                 </div>
               </div>
-              <div className="mt-3 flex justify-end">
+              {warning ? (
+                <p className="mt-3 flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed">
+                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                  <span>{warning}</span>
+                </p>
+              ) : null}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  {recommended && recommendedApplied ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-success">
+                      <Check className="h-3.5 w-3.5" /> Recommended policy applied
+                    </span>
+                  ) : recommended ? (
+                    <>
+                      <span>Recommended: {policySummary(recommended)}</span>
+                      <button
+                        type="button"
+                        className="font-medium text-primary hover:underline"
+                        onClick={() => { setAccessMode(recommended.accessMode); setRevealPolicy(recommended.revealPolicy); }}
+                      >
+                        Use recommended
+                      </button>
+                    </>
+                  ) : null}
+                </div>
                 <Button size="sm" onClick={() => void savePolicy()} loading={savingPolicy} disabled={!policyDirty || savingPolicy}>
                   <Save /> Save policy
                 </Button>
@@ -284,9 +324,13 @@ export function EnvironmentAccessDialog({
             </div>
 
             <div>
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                 <h3 className="text-[13px] font-semibold">Explicit environment access</h3>
-                <span className="text-[11px] text-muted-foreground">Explicit grants only narrow or extend within project roles</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {accessQuery.data.revealPolicy === "EXPLICIT"
+                    ? "Toggle Reveal per member below."
+                    : `Reveal follows the ${revealPolicyLabel(accessQuery.data.revealPolicy)} policy.`}
+                </span>
               </div>
               {accessQuery.data.members.length === 0 ? (
                 <EmptyState
@@ -298,7 +342,13 @@ export function EnvironmentAccessDialog({
               ) : (
                 <div className="space-y-2">
                   {accessQuery.data.members.map((member) => (
-                    <AccessMemberRow key={member.userId} member={member} envId={accessQuery.data.environmentId} accessMode={accessQuery.data.accessMode} />
+                    <AccessMemberRow
+                      key={member.userId}
+                      member={member}
+                      envId={accessQuery.data.environmentId}
+                      accessMode={accessQuery.data.accessMode}
+                      revealPolicy={accessQuery.data.revealPolicy}
+                    />
                   ))}
                 </div>
               )}

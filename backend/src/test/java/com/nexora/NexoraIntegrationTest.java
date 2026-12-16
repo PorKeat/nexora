@@ -1028,6 +1028,165 @@ class NexoraIntegrationTest {
         }
     }
 
+    @Test
+    void secretWritesWithoutRevealAreBlockedAndMetadataStillWorks() throws Exception {
+        UserSession owner = register("Policy Owner", uniqueEmail("secretpolicy"), "Secret Policy Org", "Nexora!SecretPolicy2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Secret Policy Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID envId = createEnvironment(owner, projectId, "Shared Dev", "DEVELOPMENT", "OPEN", "ADMINS");
+
+        String devEmail = uniqueEmail("secret-writer");
+        JsonNode invite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", devEmail, "role", "DEVELOPER"), 201));
+        String rawInvite = invite.path("inviteUrl").asText();
+        rawInvite = rawInvite.substring(rawInvite.lastIndexOf('/') + 1);
+        UserSession dev = registerWithInvite("Secret Writer", devEmail, rawInvite, "Nexora!SecretWriter2026");
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"),
+                Map.of("userId", dev.userId().toString(), "role", "DEVELOPER"), 201);
+
+        String secret = "policy-secret-value-7788";
+        JsonNode variable = json(perform(owner, post("/api/v1/environments/" + envId + "/variables"),
+                Map.of("key", "API_TOKEN", "value", secret, "isSecret", true, "description", "initial"), 201));
+        UUID varId = UUID.fromString(variable.path("id").asText());
+        String base = "/api/v1/environments/" + envId + "/variables";
+        JsonNode devEnv = json(apiGet(dev, "/api/v1/environments/" + envId, 200));
+        assertTrue(devEnv.path("canWrite").asBoolean());
+        assertFalse(devEnv.path("canReveal").asBoolean());
+        byte[] ciphertextBefore = jdbc.queryForObject("select secret_ciphertext from environment_variables where id = ?", byte[].class, varId);
+
+        // A write-only member can never downgrade, overwrite, rename, rotate, import over, roll back, or copy over secrets.
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, patch(base + "/" + varId), Map.of("isSecret", false), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, patch(base + "/" + varId), Map.of("value", "attacker-known"), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, patch(base + "/" + varId), Map.of("key", "RENAMED_TOKEN"), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, post(base + "/" + varId + "/rotate"), Map.of("value", "rotated"), 403)));
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, post(base + "/import"),
+                Map.of("format", "env", "content", "API_TOKEN=guess\n", "mode", "merge"), 403)));
+
+        // Metadata-only edits are allowed without decrypting or rewriting the ciphertext.
+        JsonNode updated = json(perform(dev, patch(base + "/" + varId), Map.of("description", "Rotate quarterly"), 200));
+        assertEquals("Rotate quarterly", updated.path("description").asText());
+        assertTrue(updated.path("isSecret").asBoolean());
+        assertTrue(updated.path("value").isMissingNode() || updated.path("value").isNull());
+        byte[] ciphertextAfter = jdbc.queryForObject("select secret_ciphertext from environment_variables where id = ?", byte[].class, varId);
+        assertTrue(java.util.Arrays.equals(ciphertextBefore, ciphertextAfter));
+        assertNull(jdbc.queryForObject("select plain_value from environment_variables where id = ?", String.class, varId));
+        assertEquals(secret, json(perform(owner, post(base + "/" + varId + "/reveal"), null, 200)).path("value").asText());
+
+        // Rollback to a snapshot containing secrets requires reveal access.
+        perform(owner, post(base), Map.of("key", "FEATURE_FLAG", "value", "on"), 201);
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, post("/api/v1/environments/" + envId + "/versions/1/rollback"), Map.of(), 403)));
+
+        // Copying over an existing secret in the target requires reveal access in the target too.
+        UUID sourceId = createEnvironment(owner, projectId, "Config Source", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        perform(owner, post("/api/v1/environments/" + sourceId + "/variables"), Map.of("key", "API_TOKEN", "value", "plain-source"), 201);
+        UUID targetId = createEnvironment(owner, projectId, "Secret Target", "DEVELOPMENT", "OPEN", "ADMINS");
+        perform(owner, post("/api/v1/environments/" + targetId + "/variables"),
+                Map.of("key", "API_TOKEN", "value", "target-secret-value", "isSecret", true), 201);
+        assertEquals("SECRET_REVEAL_FORBIDDEN", errorCode(performRaw(dev, post("/api/v1/environments/" + sourceId + "/copy"),
+                Map.of("targetEnvironmentId", targetId.toString(), "mode", "merge"), 403)));
+
+        // With EXPLICIT policy and an explicit reveal grant the same developer may downgrade intentionally.
+        perform(owner, patch("/api/v1/environments/" + envId), Map.of("revealPolicy", "EXPLICIT"), 200);
+        perform(owner, putAccess(envId, dev.userId(), "DEVELOPER", true), 200);
+        JsonNode revealed = json(perform(dev, patch(base + "/" + varId), Map.of("isSecret", false), 200));
+        assertEquals(secret, revealed.path("value").asText());
+    }
+
+    @Test
+    void environmentPoliciesDefaultSecurelyAndExplicitRevealIsGuarded() throws Exception {
+        UserSession owner = register("Defaults Owner", uniqueEmail("policy-defaults"), "Policy Defaults Org", "Nexora!Defaults2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Policy Defaults Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        String envBase = "/api/v1/projects/" + projectId + "/environments";
+
+        JsonNode production = json(perform(owner, post(envBase), Map.of("name", "Production", "type", "PRODUCTION"), 201));
+        assertEquals("RESTRICTED", production.path("accessMode").asText());
+        assertEquals("EXPLICIT", production.path("revealPolicy").asText());
+        JsonNode custom = json(perform(owner, post(envBase), Map.of("name", "Custom Space", "type", "CUSTOM"), 201));
+        assertEquals("RESTRICTED", custom.path("accessMode").asText());
+        assertEquals("EXPLICIT", custom.path("revealPolicy").asText());
+        JsonNode development = json(perform(owner, post(envBase), Map.of("name", "Development", "type", "DEVELOPMENT"), 201));
+        assertEquals("OPEN", development.path("accessMode").asText());
+        assertEquals("DEVELOPERS", development.path("revealPolicy").asText());
+        JsonNode stagingOpen = json(perform(owner, post(envBase), Map.of("name", "Stage Open", "type", "STAGING", "accessMode", "OPEN"), 201));
+        assertEquals("OPEN", stagingOpen.path("accessMode").asText());
+        assertEquals("EXPLICIT", stagingOpen.path("revealPolicy").asText());
+
+        UUID envId = UUID.fromString(production.path("id").asText());
+        String devEmail = uniqueEmail("policy-dev");
+        JsonNode invite = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/invitations"),
+                Map.of("email", devEmail, "role", "DEVELOPER"), 201));
+        String rawInvite = invite.path("inviteUrl").asText();
+        rawInvite = rawInvite.substring(rawInvite.lastIndexOf('/') + 1);
+        UserSession dev = registerWithInvite("Policy Dev", devEmail, rawInvite, "Nexora!PolicyDev2026");
+        perform(owner, post("/api/v1/projects/" + projectId + "/members"),
+                Map.of("userId", dev.userId().toString(), "role", "DEVELOPER"), 201);
+
+        // EXPLICIT allows per-member reveal; switching away clears those flags and rejects new ones.
+        perform(owner, putAccess(envId, dev.userId(), "DEVELOPER", true), 200);
+        assertEquals(1, jdbc.queryForObject("select count(*) from environment_access where environment_id = ? and can_reveal_secrets = true", Integer.class, envId));
+        perform(owner, patch("/api/v1/environments/" + envId), Map.of("revealPolicy", "ADMINS"), 200);
+        assertEquals(0, jdbc.queryForObject("select count(*) from environment_access where environment_id = ? and can_reveal_secrets = true", Integer.class, envId));
+        assertEquals("REVEAL_POLICY_NOT_EXPLICIT", errorCode(performRaw(owner, putAccess(envId, dev.userId(), "DEVELOPER", true), 422)));
+        perform(owner, putAccess(envId, dev.userId(), "DEVELOPER", false), 200);
+        JsonNode access = json(apiGet(owner, "/api/v1/environments/" + envId + "/access", 200));
+        assertEquals("ADMINS", access.path("revealPolicy").asText());
+        JsonNode devAccess = null;
+        for (JsonNode member : access.path("members")) {
+            if (member.path("userId").asText().equals(dev.userId().toString())) {
+                devAccess = member;
+            }
+        }
+        assertNotNull(devAccess);
+        assertEquals("DEVELOPER", devAccess.path("explicitGrant").path("accessLevel").asText());
+        assertFalse(devAccess.path("effectiveCanReveal").asBoolean());
+        assertFalse(devAccess.path("explicitGrant").path("canRevealSecrets").asBoolean());
+    }
+
+    @Test
+    void passwordResetAndChangeRevokeAllApiTokens() throws Exception {
+        String email = uniqueEmail("token-revoke");
+        String initial = "Nexora!Revoke2026";
+        String reset = "Nexora!Revoke2027";
+        String changed = "Nexora!Revoke2028";
+        UserSession session = register("Revoke Owner", email, "Revoke Org", initial);
+
+        JsonNode created = json(perform(session, post("/api/v1/tokens"),
+                Map.of("name", "CI Reader", "organizationId", session.orgId().toString(),
+                        "scopes", List.of("sync:read"), "expiresInDays", 30), 201));
+        String token = created.path("apiToken").asText();
+        UUID tokenId = UUID.fromString(created.path("token").path("id").asText());
+        bearerGet(token, "/api/v1/cli/me", 200);
+
+        MvcResult forgot = mvc.perform(post("/api/v1/auth/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email))))
+                .andExpect(status().isAccepted()).andReturn();
+        String resetUrl = json(forgot).path("devResetUrl").asText();
+        String rawReset = resetUrl.substring(resetUrl.indexOf("token=") + 6);
+        mvc.perform(post("/api/v1/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("token", rawReset, "newPassword", reset))))
+                .andExpect(status().isNoContent());
+        bearerGet(token, "/api/v1/cli/me", 401);
+        assertNotNull(jdbc.queryForObject("select revoked_at from api_tokens where id = ?", Timestamp.class, tokenId));
+
+        MvcResult login = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", reset))))
+                .andExpect(status().isOk()).andReturn();
+        UserSession second = sessionFrom(login, email, "Revoke Owner", reset);
+        JsonNode created2 = json(perform(second, post("/api/v1/tokens"),
+                Map.of("name", "CI Reader 2", "organizationId", second.orgId().toString(),
+                        "scopes", List.of("sync:read"), "expiresInDays", 30), 201));
+        String token2 = created2.path("apiToken").asText();
+        UUID token2Id = UUID.fromString(created2.path("token").path("id").asText());
+        bearerGet(token2, "/api/v1/cli/me", 200);
+
+        perform(second, post("/api/v1/auth/password"), Map.of("currentPassword", reset, "newPassword", changed), 204);
+        bearerGet(token2, "/api/v1/cli/me", 401);
+        assertNotNull(jdbc.queryForObject("select revoked_at from api_tokens where id = ?", Timestamp.class, token2Id));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private UserSession register(String name, String email, String orgName, String password) throws Exception {

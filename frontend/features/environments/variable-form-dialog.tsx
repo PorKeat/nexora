@@ -22,7 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { apiFetch, errorMessage } from "@/lib/api";
-import { fromDateTimeLocal, toDateTimeLocal } from "@/lib/utils";
+import { cn, fromDateTimeLocal, toDateTimeLocal } from "@/lib/utils";
 import type { ValueType, VariableView } from "@/types/api";
 
 const VALUE_TYPES: Array<{ value: ValueType; label: string }> = [
@@ -86,12 +86,14 @@ export function VariableFormDialog({
   variable,
   open,
   onOpenChange,
+  canReveal = true,
 }: {
   mode: "create" | "edit";
   environmentId: string;
   variable?: VariableView;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  canReveal?: boolean;
 }) {
   const queryClient = useQueryClient();
   const {
@@ -136,6 +138,7 @@ export function VariableFormDialog({
   const isSecret = watch("isSecret");
   const valueType = watch("valueType");
   const editingSecret = mode === "edit" && !!variable?.isSecret;
+  const secretLocked = editingSecret && !canReveal;
 
   async function onSubmit(values: FormValues) {
     const tags = values.tags.split(",").map((t) => t.trim()).filter(Boolean);
@@ -204,34 +207,37 @@ export function VariableFormDialog({
           <DialogDescription>
             {mode === "create"
               ? "Variables are encrypted at rest when marked secret. Secret values are never shown again after saving unless you have reveal permission."
-              : "Leave the value blank on a secret variable to keep its current value. Saving creates a new version."}
+              : secretLocked
+                ? "Reveal access is required to change a secret's key, value, type, or classification. Metadata can still be updated."
+                : "Leave the value blank on a secret variable to keep its current value. Saving creates a new version."}
           </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1.25fr_0.75fr]">
             <div className="space-y-1.5">
               <Label htmlFor="var-key">Variable name</Label>
-              <Input id="var-key" placeholder="VARIABLE_NAME" autoFocus={mode === "create"} className="font-mono text-[13px]" autoCapitalize="characters" spellCheck={false} aria-invalid={!!errors.key} {...register("key")} />
+              <Input id="var-key" placeholder="VARIABLE_NAME" autoFocus={mode === "create"} disabled={secretLocked} className="font-mono text-[13px]" autoCapitalize="characters" spellCheck={false} aria-invalid={!!errors.key} {...register("key")} />
               {errors.key ? <p className="text-xs text-destructive">{errors.key.message}</p> : <p className="text-[11px] text-muted-foreground">Letters, digits, and underscores. Standard .env syntax.</p>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="var-type">Value type</Label>
-              <Select id="var-type" options={VALUE_TYPES} value={valueType} onValueChange={(value) => setValue("valueType", value as ValueType, { shouldDirty: true })} />
+              <Select id="var-type" options={VALUE_TYPES} value={valueType} disabled={secretLocked} onValueChange={(value) => setValue("valueType", value as ValueType, { shouldDirty: true })} />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="var-value">Value</Label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <label className={cn("flex items-center gap-2 text-xs text-muted-foreground", secretLocked ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
                 <Lock className={`h-3.5 w-3.5 ${isSecret ? "text-primary" : ""}`} />
                 Secret value
-                <Switch checked={isSecret} onCheckedChange={(checked) => setValue("isSecret", checked, { shouldDirty: true })} aria-label="Mark as secret" />
+                <Switch checked={isSecret} disabled={secretLocked} onCheckedChange={(checked) => setValue("isSecret", checked, { shouldDirty: true })} aria-label="Mark as secret" />
               </label>
             </div>
             <Textarea
               id="var-value"
               rows={3}
+              disabled={secretLocked}
               spellCheck={false}
               autoComplete="off"
               placeholder={editingSecret ? "Leave blank to keep the current secret value" : isSecret ? "Enter the secret value — it will be stored encrypted" : valueType === "JSON" ? '{"key":"value"}' : valueType === "URL" ? "https://service.internal" : "Value"}
@@ -240,7 +246,12 @@ export function VariableFormDialog({
               {...register("value")}
             />
             {errors.value ? <p className="text-xs text-destructive">{errors.value.message}</p> : null}
-            {isSecret ? (
+            {secretLocked ? (
+              <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                <Lock className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
+                Locked by policy: reveal access is required to change secret material.
+              </p>
+            ) : isSecret ? (
               <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
                 <Lock className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                 Encrypted with AES-256-GCM before storage. Lists and history show only a mask; revealing requires permission and is audited.

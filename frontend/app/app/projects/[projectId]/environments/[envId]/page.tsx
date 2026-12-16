@@ -170,7 +170,9 @@ export default function EnvironmentVariablesPage() {
   const hasActiveFilters = !!search || !!secretFilter || !!typeFilter;
   const canWrite = env?.canWrite ?? false;
   const archived = env?.archived ?? false;
-  const otherTargets = project.environments.filter((e) => e.id !== envId).map((e) => ({ id: e.id, name: e.name, canWrite: e.canWrite }));
+  const otherTargets = project.environments
+    .filter((e) => e.id !== envId)
+    .map((e) => ({ id: e.id, name: e.name, canWrite: e.canWrite, secretCount: e.secretCount, canReveal: e.canReveal }));
   const anyCopyTarget = otherTargets.some((t) => t.canWrite);
   const canCopy = !!env && anyCopyTarget && (env.canReveal || env.secretCount === 0) && !env.archived;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
@@ -628,7 +630,12 @@ export default function EnvironmentVariablesPage() {
                                   <Pencil /> Edit variable
                                 </DropdownMenuItem>
                                 {variable.isSecret ? (
-                                  <DropdownMenuItem disabled={!canWrite} onSelect={() => setRotating(variable)} className="cursor-pointer">
+                                  <DropdownMenuItem
+                                    disabled={!canWrite || !env.canReveal}
+                                    onSelect={() => setRotating(variable)}
+                                    className="cursor-pointer"
+                                    title={!env.canReveal ? "Reveal access is required to rotate a secret" : undefined}
+                                  >
                                     <RotateCw /> Rotate secret
                                   </DropdownMenuItem>
                                 ) : null}
@@ -696,6 +703,7 @@ export default function EnvironmentVariablesPage() {
         variable={formState.variable}
         open={formState.open}
         onOpenChange={(open) => setFormState((prev) => ({ ...prev, open }))}
+        canReveal={env.canReveal}
       />
       <RotateSecretDialog environmentId={envId} variable={rotating} onOpenChange={(open) => !open && setRotating(null)} />
       <VariableHistoryDialog environmentId={envId} variable={historyVariable} onOpenChange={(open) => !open && setHistoryVariable(null)} />

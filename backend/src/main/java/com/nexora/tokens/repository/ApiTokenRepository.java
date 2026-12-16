@@ -29,4 +29,8 @@ public interface ApiTokenRepository extends JpaRepository<ApiToken, UUID> {
     @Modifying
     @Query("update ApiToken t set t.revokedAt = :now where t.userId = :userId and t.organizationId = :organizationId and t.tokenType = 'SERVICE' and t.revokedAt is null")
     int revokeServiceTokensForOrgMember(@Param("userId") UUID userId, @Param("organizationId") UUID organizationId, @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update ApiToken t set t.revokedAt = :now where t.userId = :userId and t.revokedAt is null")
+    int revokeAllForUser(@Param("userId") UUID userId, @Param("now") Instant now);
 }

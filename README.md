@@ -172,8 +172,9 @@ Set `NEXORA_APP_URL` to the dashboard origin you actually open (needed for invit
 Each environment has:
 - **Access mode**: `OPEN` (all project members read; developers/admins write) or `RESTRICTED` (project admins + explicit grants only).
 - **Reveal policy**: `DEVELOPERS` (effective env developers + admins), `ADMINS` (admins only), or `EXPLICIT` (project admins + explicitly granted members with reveal permission).
+- **Secure type-aware presets**: `PRODUCTION`, `STAGING`, and `CUSTOM` default to `RESTRICTED` + `EXPLICIT`; `DEVELOPMENT` and `TESTING` default to `OPEN` + `DEVELOPERS`. The New environment dialog applies the recommended preset as you change Type, lets you override it, and warns when a sensitive environment is less strict than recommended. Per-member reveal switches only apply under `EXPLICIT`, and switching away from `EXPLICIT` clears those flags.
 
-New projects start with no environments. Any project member can add environments; each environment's access mode and reveal policy control who can read, write, and reveal secrets. A developer who creates a restricted environment receives an explicit developer grant for it. Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants.
+New projects start with no environments. Any project member can add environments; each environment's access mode and reveal policy control who can read, write, and reveal secrets. A developer who creates a restricted environment receives an explicit developer grant without reveal access. Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants. Members with write but no reveal can edit secret metadata only; changing secret material, rotating, rolling back to snapshots with secrets, importing over secrets, or copying over secrets requires reveal permission.
 
 ### Secret visibility
 

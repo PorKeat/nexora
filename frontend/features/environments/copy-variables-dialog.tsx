@@ -30,6 +30,8 @@ export interface CopyTarget {
   id: string;
   name: string;
   canWrite: boolean;
+  secretCount: number;
+  canReveal: boolean;
 }
 
 export function CopyVariablesDialog({
@@ -65,7 +67,8 @@ export function CopyVariablesDialog({
 
   const sourceReady = source.canReveal || source.secretCount === 0;
   const target = eligibleTargets.find((t) => t.id === targetId);
-  const canSubmit = sourceReady && !!target && !submitting;
+  const targetReady = !!target && (target.canReveal || target.secretCount === 0);
+  const canSubmit = sourceReady && targetReady && !submitting;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -115,7 +118,15 @@ export function CopyVariablesDialog({
             <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed">
               <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
               <span>
-                {source.name} contains secrets and you don&apos;t have permission to reveal them. Copying would move secret values into a target environment, so it requires reveal access in the source.
+                {source.name} contains secrets and you don&apos;t have reveal access there. Copying requires reveal access in the source.
+              </span>
+            </div>
+          ) : null}
+          {sourceReady && target && !targetReady ? (
+            <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+              <span>
+                {target.name} contains secrets and you don&apos;t have reveal access there. Request reveal access or choose another target.
               </span>
             </div>
           ) : null}

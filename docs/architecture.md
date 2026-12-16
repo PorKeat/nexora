@@ -140,6 +140,8 @@ Environment policies:
 
 - `accessMode`: `OPEN` (all project members can read; project developers/admins can write) or `RESTRICTED` (only project admins and explicit `environment_access` grantees can read/write).
 - `revealPolicy`: `DEVELOPERS` (project developers and admins can reveal secrets), `ADMINS` (project admins only), or `EXPLICIT` (project admins plus explicit grantees with `can_reveal_secrets=true`).
+- **Create defaults**: when omitted, `PRODUCTION`/`STAGING`/`CUSTOM` default to `RESTRICTED` + `EXPLICIT`, while `DEVELOPMENT`/`TESTING` default to `OPEN` + `DEVELOPERS`. An explicit `accessMode` override chooses `EXPLICIT` for `RESTRICTED` or for non-collaborative types; the dashboard mirrors these presets and applies them dynamically as the environment type changes.
+- **Explicit reveal guard**: `canRevealSecrets=true` is only accepted while `revealPolicy=EXPLICIT`. Changing the policy away from `EXPLICIT` clears all per-member reveal flags for that environment in the same transaction (audited as `clearedRevealGrants`).
 
 Effective project role:
 
@@ -153,12 +155,14 @@ Effective environment access is resolved by `AccessService.resolveEnvironment`:
 |---|---|---|---|---|
 | Project ADMIN | yes | yes | yes | yes |
 | OPEN env, project DEVELOPER | yes | yes | policy DEVELOPERS/EXPLICIT grant | no |
-| OPEN env, project VIEWER | yes | no | only explicit grant for EXPLICIT policy | no |
-| RESTRICTED env, explicit env grant VIEWER | yes | no | per policy/grant | no |
-| RESTRICTED env, explicit env grant DEVELOPER | yes | yes | per policy/grant | no |
+| OPEN env, project VIEWER | yes | no | never | no |
+| RESTRICTED env, explicit env grant VIEWER | yes | no | never | no |
+| RESTRICTED env, explicit env grant DEVELOPER | yes | yes | policy DEVELOPERS or (EXPLICIT + `canRevealSecrets`) | no |
 | RESTRICTED env, no grant (non-admin) | no (404) | no | no | no |
 
-API tokens additionally carry scopes (`sync:read`, `sync:write`, `cli`) and optional project/environment bindings. Token authorization always re-evaluates the owner's current organization/project/environment access, so removing a user or revoking project membership also removes token power.
+Secret material is write-protected separately from metadata: a member with write but no reveal capability can edit a secret's description/tags/rotation reminder, but cannot change its key, value type, value, classification, rotate it, roll back to a snapshot containing secrets, import over an existing secret key, or copy over an existing secret key. Those operations return `SECRET_REVEAL_FORBIDDEN` and never decrypt or rewrite the ciphertext for metadata-only edits.
+
+API tokens additionally carry scopes (`sync:read`, `sync:write`, `cli`) and optional project/environment bindings. Token authorization always re-evaluates the owner's current organization/project/environment access, so removing a user or revoking project membership also removes token power. Password reset and password change revoke every API token owned by the user.
 
 ## 4. Encryption and key management
 

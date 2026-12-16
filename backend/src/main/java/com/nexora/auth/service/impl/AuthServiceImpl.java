@@ -239,6 +239,7 @@ public class AuthServiceImpl implements AuthService {
         if (identity != null) {
             user = userRepository.findById(identity.getUserId())
                     .orElseThrow(() -> ApiException.unauthorized("OAUTH_ACCOUNT_UNAVAILABLE", "The linked account is no longer available"));
+            requireOAuthMfaPolicy(user);
             identity.setEmail(normalizedEmail);
             identity.setLastLoginAt(now);
             oauthIdentityRepository.save(identity);
@@ -255,6 +256,8 @@ public class AuthServiceImpl implements AuthService {
                 user.setUpdatedAt(now);
                 user = userRepository.saveAndFlush(user);
                 created = true;
+            } else {
+                requireOAuthMfaPolicy(user);
             }
             OAuthIdentity linked = new OAuthIdentity();
             linked.setId(UUID.randomUUID());
@@ -277,6 +280,17 @@ public class AuthServiceImpl implements AuthService {
         auditService.record(actor, primaryOrganizationId(user.getId()), null, null, "LOGIN_SUCCESS", "session", user.getId(),
                 Map.of("method", method));
         return issue;
+    }
+
+    /**
+     * OAuth establishes control of the provider account, not the local TOTP factor.
+     * Accounts with MFA enabled must complete the local password + authenticator flow.
+     */
+    private static void requireOAuthMfaPolicy(User user) {
+        if (user.isMfaEnabled()) {
+            throw ApiException.unauthorized("MFA_REQUIRED",
+                    "This account requires password and authenticator sign-in");
+        }
     }
 
     private static String oauthDisplayName(String name, String email) {
@@ -435,8 +449,9 @@ public class AuthServiceImpl implements AuthService {
         Instant now = clock.instant();
         sessionRepository.revokeAllExcept(user.getId(), principal.sessionId(), now);
         resetTokenRepository.invalidateAllForUser(user.getId(), now);
+        int revokedTokens = apiTokenRepository.revokeAllForUser(user.getId(), now);
         auditService.record(RequestMeta.actor(principal), primaryOrganizationId(user.getId()), null, null,
-                "PASSWORD_CHANGED", "user", user.getId(), Map.of());
+                "PASSWORD_CHANGED", "user", user.getId(), Map.of("revokedApiTokens", revokedTokens));
     }
 
     @Override
@@ -471,7 +486,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void resetPassword(String rawToken, String newPassword) {
         Instant now = clock.instant();
-        PasswordResetToken token = resetTokenRepository.findByTokenHash(Hashes.sha256Hex(rawToken.trim()))
+        PasswordResetToken token = resetTokenRepository.findByTokenHashForUpdate(Hashes.sha256Hex(rawToken.trim()))
                 .orElseThrow(() -> ApiException.unprocessable("INVALID_RESET_TOKEN", "This password reset link is invalid or has expired"));
         if (token.getUsedAt() != null || !token.getExpiresAt().isAfter(now)) {
             throw ApiException.unprocessable("INVALID_RESET_TOKEN", "This password reset link is invalid or has expired");
@@ -484,14 +499,9 @@ public class AuthServiceImpl implements AuthService {
         resetTokenRepository.save(token);
         resetTokenRepository.invalidateAllForUser(user.getId(), now);
         sessionRepository.revokeAll(user.getId(), now);
-        apiTokenRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).forEach(t -> {
-            if (t.getTokenType().equals(ApiToken.TYPE_CLI) && t.getRevokedAt() == null) {
-                t.setRevokedAt(now);
-                apiTokenRepository.save(t);
-            }
-        });
+        int revokedTokens = apiTokenRepository.revokeAllForUser(user.getId(), now);
         auditService.record(RequestMeta.anonymous(user.getEmail()), primaryOrganizationId(user.getId()), null, null,
-                "PASSWORD_RESET_COMPLETED", "user", user.getId(), Map.of());
+                "PASSWORD_RESET_COMPLETED", "user", user.getId(), Map.of("revokedApiTokens", revokedTokens));
     }
 
     @Override
