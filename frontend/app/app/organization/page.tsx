@@ -70,7 +70,6 @@ export default function OrganizationPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Settings"
         title="Organization"
         description="General information and session policy for this organization. Personal preferences live under Personal settings."
         actions={<OrgRoleBadge role={activeOrg.role} />}

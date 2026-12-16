@@ -228,7 +228,7 @@ export default function ProjectMembersPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
                     <th className="px-4 py-2.5 font-medium">Member</th>
                     <th className="px-4 py-2.5 font-medium">Organization role</th>
                     <th className="px-4 py-2.5 font-medium">Project role</th>

@@ -321,25 +321,30 @@ export default function EnvironmentVariablesPage() {
       <div>
         <Link href={`/app/projects/${projectId}`} className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
           <ArrowLeft className="h-3.5 w-3.5" /> {project.name}
-          <span className="text-muted-foreground/50">/</span>
-          <span>{env.name}</span>
         </Link>
 
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[24px] font-semibold leading-tight tracking-tight sm:text-[26px]">{env.name}</h1>
+              <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em] sm:text-[26px]">{env.name}</h1>
               <EnvironmentTypeBadge type={env.type} />
-              <span className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">v{env.version}</span>
+              <span className="rounded border bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">v{env.version}</span>
             </div>
-            <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{env.description || "Environment variables for this environment."}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <p className="mt-1.5 max-w-2xl text-[13px] text-muted-foreground">{env.description || "Environment variables for this environment."}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
               <AccessModeBadge mode={env.accessMode} />
               <RevealPolicyBadge policy={env.revealPolicy} />
-              <Badge variant="neutral">{pluralize(env.variableCount, "variable")}</Badge>
-              <Badge variant="neutral"><KeyRound className="h-3 w-3" /> {pluralize(env.secretCount, "secret")}</Badge>
-              <Badge variant="neutral">{env.lastSyncedAt ? `Synced ${formatRelative(env.lastSyncedAt)}` : "Not synced yet"}</Badge>
-              {!env.canWrite && !env.archived ? <Badge variant="outline">Read-only for you</Badge> : null}
+              <span>{pluralize(env.variableCount, "variable")}</span>
+              <span aria-hidden className="text-muted-foreground/40">·</span>
+              <span>{pluralize(env.secretCount, "secret")}</span>
+              <span aria-hidden className="text-muted-foreground/40">·</span>
+              <span>{env.lastSyncedAt ? `Synced ${formatRelative(env.lastSyncedAt)}` : "Not synced yet"}</span>
+              {!env.canWrite && !env.archived ? (
+                <>
+                  <span aria-hidden className="text-muted-foreground/40">·</span>
+                  <span>Read-only for you</span>
+                </>
+              ) : null}
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -372,7 +377,7 @@ export default function EnvironmentVariablesPage() {
       <Card>
         <CardContent className="p-0">
           {/* Toolbar */}
-          <div className="flex flex-col gap-3 border-b p-3.5 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-3 border-b p-3 lg:flex-row lg:items-center">
             <div className="relative min-w-0 flex-1 lg:max-w-xs">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Search name or description…" className="h-8 pl-8 pr-7 text-xs" aria-label="Search variables" />
@@ -498,7 +503,7 @@ export default function EnvironmentVariablesPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[880px] text-sm">
                 <thead>
-                  <tr className="border-b bg-muted/20 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
                     <th className="w-10 px-4 py-2.5">
                       <Checkbox
                         checked={allSelected ? true : someSelected ? "indeterminate" : false}

@@ -45,7 +45,7 @@ function ChangeValue({ label, value, masked, isSecret }: { label: string; value?
   if (masked) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px] text-muted-foreground">
-        <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
+        <span className="text-[10px] font-medium text-muted-foreground/70">{label}</span>
         <Lock className="h-3 w-3" /> ••••••••
       </span>
     );
@@ -55,7 +55,7 @@ function ChangeValue({ label, value, masked, isSecret }: { label: string; value?
   }
   return (
     <span className="inline-flex min-w-0 max-w-full items-baseline gap-1.5">
-      <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
+      <span className="shrink-0 text-[10px] font-medium text-muted-foreground/70">{label}</span>
       <span className={cn("truncate font-mono text-[12px]", isSecret ? "text-muted-foreground" : "")} title={value.length > 80 ? value : undefined}>
         {value === "" ? <span className="text-muted-foreground/70">(empty)</span> : value}
       </span>

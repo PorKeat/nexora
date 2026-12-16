@@ -53,19 +53,19 @@ function ProjectCard({ project }: { project: ProjectSummary }) {
       <div className="mt-5 grid grid-cols-4 gap-2 rounded-md border bg-background/60 p-2.5 text-center">
         <div>
           <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Layers className="h-3 w-3 text-muted-foreground" />{project.environmentCount}</div>
-          <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Envs</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">Envs</div>
         </div>
         <div>
           <div className="text-sm font-semibold tabular-nums">{project.variableCount}</div>
-          <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Vars</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">Vars</div>
         </div>
         <div>
           <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><KeyRound className="h-3 w-3 text-muted-foreground" />{project.secretCount}</div>
-          <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Secrets</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">Secrets</div>
         </div>
         <div>
           <div className="flex items-center justify-center gap-1 text-sm font-semibold tabular-nums"><Users className="h-3 w-3 text-muted-foreground" />{project.memberCount}</div>
-          <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Members</div>
+          <div className="mt-0.5 text-[10px] text-muted-foreground">Members</div>
         </div>
       </div>
 

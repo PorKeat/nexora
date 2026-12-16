@@ -90,7 +90,7 @@ export default function AccessControlPage() {
                             <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"><Users className="h-3 w-3" /> No explicit grants</span>
                           ) : (
                             env.grants.map((grant) => (
-                              <span key={grant.userId} className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px]">
+                              <span key={grant.userId} className="inline-flex items-center gap-1 rounded border bg-background px-1.5 py-0.5 text-[11px]">
                                 <span className="font-medium">{grant.name}</span>
                                 <span className="text-muted-foreground">· {titleCase(grant.accessLevel)}{grant.canRevealSecrets ? " · reveal" : ""}</span>
                               </span>

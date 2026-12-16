@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { CreateProjectDialog } from "@/features/projects/create-project-dialog";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useActiveOrg } from "@/lib/auth";
-import { cn, pluralize } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { EnvironmentSummary, ProjectDetail, ProjectPage, VariablePage, VariableView } from "@/types/api";
 
 interface OverviewEnvironment {
@@ -189,10 +189,10 @@ export default function DashboardOverviewPage() {
       ) : (
         <>
           <div className="overflow-hidden rounded-lg border bg-card">
-            <div className="overflow-x-auto">
+            <div className="max-h-[65vh] min-h-[280px] overflow-auto lg:max-h-[calc(100vh-335px)]">
               <table className="w-full min-w-[720px] border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="border-b bg-muted/30 text-[11px] font-medium text-muted-foreground">
+                <thead className="sticky top-0 z-10 bg-muted">
+                  <tr className="border-b text-[11px] font-medium text-muted-foreground">
                     <th className="w-12 px-4 py-2.5 text-right font-medium">#</th>
                     <th className="min-w-[220px] px-4 py-2.5 font-medium">Secret</th>
                     {environments.map(({ projectName, env }) => (
@@ -298,10 +298,6 @@ export default function DashboardOverviewPage() {
               ))}
             </div>
           </div>
-
-          <p className="mt-3 text-[11px] text-muted-foreground">
-            {pluralize(rows.length, "key")} across {pluralize(environments.length, "environment")}. Secret values stay masked; open an environment to reveal with permission.
-          </p>
         </>
       )}
     </div>

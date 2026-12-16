@@ -157,7 +157,7 @@ export function EnvironmentCompareView() {
         <CardContent className="p-4">
           <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
             <div className="space-y-1.5">
-              <label htmlFor="compare-base" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Base environment</label>
+              <label htmlFor="compare-base" className="text-xs font-medium text-muted-foreground">Base environment</label>
               <Select id="compare-base" value={baseId} onChange={(e) => changeBase(e.target.value)} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
               {baseEnv ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -177,7 +177,7 @@ export function EnvironmentCompareView() {
               <ArrowLeftRight />
             </Button>
             <div className="space-y-1.5">
-              <label htmlFor="compare-target" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Target environment</label>
+              <label htmlFor="compare-target" className="text-xs font-medium text-muted-foreground">Target environment</label>
               <Select id="compare-target" value={targetId} onChange={(e) => changeTarget(e.target.value)} options={envs.map((e) => ({ value: e.id, label: `${e.name} · v${e.version}` }))} />
               {targetEnv ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -200,17 +200,19 @@ export function EnvironmentCompareView() {
         <EmptyState icon={<GitCompareArrows className="h-5 w-5" />} title="Select two different environments" description="Choose a base and target environment to compare their variables." />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 divide-y rounded-lg border bg-card sm:grid-cols-5 sm:divide-x sm:divide-y-0">
             {[
-              { label: "Total keys", value: data.summary.total, tone: "text-foreground" },
-              { label: "Same", value: data.summary.same, tone: "text-foreground" },
-              { label: "Changed", value: data.summary.changed, tone: "text-primary" },
-              { label: "Only in base", value: data.summary.onlyBase, tone: "text-warning" },
-              { label: "Only in target", value: data.summary.onlyTarget, tone: "text-sky-600 dark:text-sky-400" },
+              { label: "Total keys", value: data.summary.total },
+              { label: "Same", value: data.summary.same },
+              { label: "Changed", value: data.summary.changed, accent: true },
+              { label: "Only in base", value: data.summary.onlyBase },
+              { label: "Only in target", value: data.summary.onlyTarget },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-lg border bg-card px-4 py-3">
-                <div className={cn("text-xl font-semibold tabular-nums", stat.tone)}>{stat.value}</div>
-                <div className="mt-1 text-[11px] text-muted-foreground">{stat.label}</div>
+              <div key={stat.label} className="px-4 py-3">
+                <div className={cn("text-lg font-semibold tabular-nums", stat.accent && stat.value > 0 ? "text-primary" : "text-foreground")}>
+                  {stat.value}
+                </div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">{stat.label}</div>
               </div>
             ))}
           </div>
@@ -264,7 +266,7 @@ export function EnvironmentCompareView() {
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[720px] text-sm">
                     <thead>
-                      <tr className="border-b text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                      <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
                         <th className="px-4 py-2.5 font-medium">Variable</th>
                         <th className="px-4 py-2.5 font-medium">{data.base.name}</th>
                         <th className="px-4 py-2.5 font-medium">{data.target.name}</th>

@@ -105,7 +105,7 @@ export default function NotificationsPage() {
             className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors", unreadOnly ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
           >
             Unread
-            {data && data.unreadCount > 0 ? <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">{data.unreadCount > 99 ? "99+" : data.unreadCount}</span> : null}
+            {data && data.unreadCount > 0 ? <span className="rounded bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">{data.unreadCount > 99 ? "99+" : data.unreadCount}</span> : null}
           </button>
         </div>
         {data ? <span className="text-xs text-muted-foreground">{data.total} notification{data.total === 1 ? "" : "s"}</span> : null}

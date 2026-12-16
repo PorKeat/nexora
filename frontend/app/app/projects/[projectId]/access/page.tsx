@@ -88,8 +88,8 @@ export default function ProjectAccessPage() {
                             </span>
                           ) : (
                             envAccess.grants.map((grant) => (
-                              <span key={grant.userId} className="inline-flex items-center gap-1.5 rounded-full border bg-background py-0.5 pl-1 pr-2 text-[11px]">
-                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary/15 text-[9px] font-semibold text-primary">
+                              <span key={grant.userId} className="inline-flex items-center gap-1.5 rounded border bg-background py-0.5 pl-1 pr-1.5 text-[11px]">
+                                <span className="flex h-4 w-4 items-center justify-center rounded bg-primary/15 text-[9px] font-semibold text-primary">
                                   {grant.name.slice(0, 1).toUpperCase()}
                                 </span>
                                 <span className="font-medium">{grant.name}</span>

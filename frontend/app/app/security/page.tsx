@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ExternalLink, KeyRound, Lock, RefreshCw, RotateCw, ShieldCheck, ShieldAlert, Timer, TriangleAlert } from "lucide-react";
+import { CheckCircle2, ExternalLink, KeyRound, Lock, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { AdminRequired } from "@/components/layout/admin-gate";
@@ -52,7 +52,7 @@ export default function SecuritySettingsPage() {
   if (!isAdmin) {
     return (
       <div>
-        <PageHeader eyebrow="Settings" title="Security" description="Encryption keys, secret policies, and organization security posture." />
+        <PageHeader title="Security" description="Encryption keys, secret policies, and organization security posture." />
         <AdminRequired title="Security settings require organization admin access" />
       </div>
     );
@@ -100,7 +100,6 @@ export default function SecuritySettingsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Settings"
         title="Security"
         description="How Nexora encrypts secrets in this organization, which keys are active, and policies that control secret access."
         actions={<Button variant="outline" size="sm" onClick={() => { void securityQuery.refetch(); void accessQuery.refetch(); }} disabled={securityQuery.isFetching}><RefreshCw className={securityQuery.isFetching ? "animate-spin" : ""} /> Refresh</Button>}
@@ -140,7 +139,7 @@ export default function SecuritySettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Your MFA</span><ShieldCheck className="h-3.5 w-3.5" /></div>
+                <div className="text-xs text-muted-foreground">Your MFA</div>
                 <div className="mt-2 flex items-center gap-2">
                   {user?.mfaEnabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="warning">Not enabled</Badge>}
                 </div>
@@ -149,21 +148,21 @@ export default function SecuritySettingsPage() {
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Session duration policy</span><Timer className="h-3.5 w-3.5" /></div>
+                <div className="text-xs text-muted-foreground">Session duration policy</div>
                 <div className="mt-2 text-lg font-semibold tabular-nums">{data.sessionDurationHours} hours</div>
                 <Link href="/app/organization" className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">Organization settings <ExternalLink className="h-3 w-3" /></Link>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Restricted environments</span><Lock className="h-3.5 w-3.5" /></div>
+                <div className="text-xs text-muted-foreground">Restricted environments</div>
                 <div className="mt-2 text-lg font-semibold tabular-nums">{restrictedCount} <span className="text-xs font-normal text-muted-foreground">of {environments.length} managed</span></div>
                 <Link href="/app/access" className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">Access overview <ExternalLink className="h-3 w-3" /></Link>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Admin-only reveal</span><ShieldAlert className="h-3.5 w-3.5" /></div>
+                <div className="text-xs text-muted-foreground">Admin-only reveal</div>
                 <div className="mt-2 text-lg font-semibold tabular-nums">{adminRevealCount} <span className="text-xs font-normal text-muted-foreground">environment{adminRevealCount === 1 ? "" : "s"}</span></div>
                 <span className="mt-2 block text-[11px] text-muted-foreground">Only admins can decrypt secrets</span>
               </CardContent>
@@ -183,7 +182,7 @@ export default function SecuritySettingsPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="rounded-lg border bg-muted/30 p-3.5">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active key id</div>
+                  <div className="text-[11px] font-medium text-muted-foreground">Active key id</div>
                   <div className="mt-1.5 font-mono text-sm font-semibold">{data.activeMasterKeyId}</div>
                   <div className="mt-3 text-[11px] text-muted-foreground">Key ids in the loaded keyring</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -214,7 +213,7 @@ export default function SecuritySettingsPage() {
               <CardContent className="space-y-4">
                 {data.activeDek ? (
                   <div className="rounded-lg border bg-muted/30 p-3.5">
-                    <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active DEK id</div>
+                    <div className="text-[11px] font-medium text-muted-foreground">Active DEK id</div>
                     <div className="mt-1.5 break-all font-mono text-xs font-semibold">{data.activeDek.id}</div>
                     <div className="mt-2 grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
                       <span>Wrapped with KEK <code className="font-mono text-foreground/80">{data.activeDek.kekKeyId}</code></span>
@@ -253,7 +252,7 @@ export default function SecuritySettingsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[680px] text-sm">
                     <thead>
-                      <tr className="border-b text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                      <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
                         <th className="px-5 py-2.5 font-medium">Key id</th>
                         <th className="px-4 py-2.5 font-medium">Status</th>
                         <th className="px-4 py-2.5 font-medium">Wrapped by KEK</th>
