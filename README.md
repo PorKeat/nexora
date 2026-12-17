@@ -118,7 +118,19 @@ NEXORA_VAULT_KEY_NAME=nexora-kek
 NEXORA_STATE_SIGNING_KEY=...          # 32 bytes base64; required with Vault
 ```
 
-Existing local-wrapped DEKs remain readable while the legacy local `NEXORA_MASTER_KEY(S)` stays configured; run **Security → Re-wrap DEKs** for each organization, verify, then remove the local key. Full policy, TLS, migration, and rotation runbooks are in [docs/deployment.md](docs/deployment.md#42-vault-transit-kek-recommended-for-enterprise) and [docs/operations.md](docs/operations.md#522-vault--openbao-transit-kek-nexora_key_providervault).
+Existing local-wrapped DEKs remain readable while the legacy local `NEXORA_MASTER_KEY(S)` stays configured; run **Security → Re-wrap DEKs** for each organization, verify, then remove the local key.
+
+For local **Docker Compose** development, a persistent Vault service is included under the optional `vault` profile:
+
+```bash
+scripts/vault-local.sh setup   # starts Vault, initializes/unseals, creates Transit key + scoped policy/token, updates local .env
+docker compose up -d           # COMPOSE_PROFILES=vault in local .env starts Vault + app
+scripts/vault-local.sh unseal  # run after a Docker/Vault restart (sealed state)
+```
+
+The helper stores the unseal key/root token and scoped token only in git-ignored `.vault-dev/` (0600) and never prints secrets. It uses HTTP on loopback and a long-lived token for local convenience only; production deployments must use a TLS-enabled external/managed Vault or OpenBao cluster.
+
+Full policy, TLS, migration, and rotation runbooks are in [docs/deployment.md](docs/deployment.md#42-vault-transit-kek-recommended-for-enterprise) and [docs/operations.md](docs/operations.md#522-vault--openbao-transit-kek-nexora_key_providervault).
 
 ### Google and GitHub sign-in (optional)
 

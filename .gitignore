@@ -16,6 +16,7 @@ backend/.gradle/
 !.env.local.example
 *.pem
 *.key
+.vault-dev/
 
 # IDE / OS
 .DS_Store

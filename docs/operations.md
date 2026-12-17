@@ -258,7 +258,7 @@ Every row must show `mk-2`, and the two MFA queries must return zero rows before
 
 #### 5.2.2 Vault / OpenBao Transit KEK (`NEXORA_KEY_PROVIDER=vault`)
 
-Prerequisites: Vault/OpenBao reachable over TLS, Transit enabled, a least-privilege token policy (see [security.md §2](security.md#vault-transit-operations-and-policy)), and `NEXORA_STATE_SIGNING_KEY` configured.
+Prerequisites: Vault/OpenBao reachable over TLS, Transit enabled, a least-privilege token policy (see [security.md §2](security.md#vault-transit-operations-and-policy)), and `NEXORA_STATE_SIGNING_KEY` configured. For the optional local Docker Compose Vault (`scripts/vault-local.sh setup`), run `scripts/vault-local.sh unseal` after a Vault container/host restart; keep `.vault-dev/init.json` safe (it contains the unseal key and root token).
 
 ##### A. Migrate from the local provider to Vault Transit
 

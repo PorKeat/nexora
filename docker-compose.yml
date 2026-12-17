@@ -20,6 +20,21 @@ services:
       retries: 15
     command: ["postgres", "-c", "max_connections=100"]
 
+  # Optional local Vault for the Vault Transit KEK provider.
+  # Start with: scripts/vault-local.sh setup   (or: docker compose --profile vault up -d && scripts/vault-local.sh unseal)
+  # Production should use a managed/external Vault or OpenBao cluster with TLS, HA and backups.
+  vault:
+    image: hashicorp/vault:1.18
+    container_name: nexora-vault
+    restart: unless-stopped
+    profiles: ["vault"]
+    command: ["server"]
+    volumes:
+      - ./deploy/vault/vault.hcl:/vault/config/vault.hcl:ro
+      - nexora_vault_data:/vault/file
+    ports:
+      - "127.0.0.1:${VAULT_PORT:-8200}:8200"
+
   backend:
     build:
       context: ./backend
@@ -97,3 +112,4 @@ services:
 
 volumes:
   nexora_pgdata:
+  nexora_vault_data:
