@@ -141,7 +141,6 @@ Environment policies:
 - `accessMode`: `OPEN` (all project members can read; project developers/admins can write) or `RESTRICTED` (only project admins and explicit `environment_access` grantees can read/write).
 - `revealPolicy`: `DEVELOPERS` (project developers and admins can reveal secrets), `ADMINS` (project admins only), or `EXPLICIT` (project admins plus explicit grantees with `can_reveal_secrets=true`).
 - **Create defaults**: when omitted, `PRODUCTION`/`STAGING`/`CUSTOM` default to `RESTRICTED` + `EXPLICIT`, while `DEVELOPMENT`/`TESTING` default to `OPEN` + `DEVELOPERS`. An explicit `accessMode` override chooses `EXPLICIT` for `RESTRICTED` or for non-collaborative types; the dashboard mirrors these presets and applies them dynamically as the environment type changes.
-- **New project defaults**: project creation provisions three editable environments in one transaction — Development (`OPEN`/`DEVELOPERS`), Staging (`OPEN`/`DEVELOPERS`), and Production (`RESTRICTED`/`ADMINS`) — all at version 0 with zero variables. Project admins can edit or delete them like any other environment.
 - **Explicit reveal guard**: `canRevealSecrets=true` is only accepted while `revealPolicy=EXPLICIT`. Changing the policy away from `EXPLICIT` clears all per-member reveal flags for that environment in the same transaction (audited as `clearedRevealGrants`).
 
 Effective project role:

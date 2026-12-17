@@ -96,7 +96,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/organizations/{orgId}/projects?status=ACTIVE\|ARCHIVED&page=&size=` | member | Accessible projects only. Bounded page size ≤48. Includes counts via batched aggregate queries. |
-| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?}` → 201 `ProjectDetail`. New projects start with three editable environments: Development and Staging (`OPEN` + `DEVELOPERS`, descriptions `Local and shared development configuration` / `Pre-production verification`) and Production (`RESTRICTED` + `ADMINS`, description `Restricted production configuration`). Creator becomes project ADMIN. |
+| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?}` → 201 `ProjectDetail`. New projects start with no environments. Creator becomes project ADMIN. |
 | GET | `/projects/{projectId}` | project member or org admin | `ProjectDetail` with accessible environments and capabilities. |
 | PATCH | `/projects/{projectId}` | project admin | `{name?, description?, status?}` (`ACTIVE`/`ARCHIVED`). Archiving makes environments read-only. |
 | DELETE | `/projects/{projectId}` | org admin/owner | Permanently deletes the project and its environments, variables, versions. Tokens bound to it cascade-delete. |

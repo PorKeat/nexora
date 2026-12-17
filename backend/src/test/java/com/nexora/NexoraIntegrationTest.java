@@ -185,7 +185,7 @@ class NexoraIntegrationTest {
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "Payments API", "description", "Core payments"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        assertEquals(3, project.path("environments").size(), "New projects start with default environments");
+        assertEquals(0, project.path("environments").size(), "New projects start with no environments");
         assertTrue(project.path("capabilities").path("canCreateEnvironment").asBoolean());
         UUID devEnvId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
         UUID prodEnvId = createEnvironment(owner, projectId, "Production", "PRODUCTION", "RESTRICTED", "ADMINS");
@@ -341,31 +341,13 @@ class NexoraIntegrationTest {
     }
 
     @Test
-    void projectsStartWithDefaultEnvironmentsAndMembersCanManageMore() throws Exception {
+    void projectsStartEmptyAndEveryProjectMemberCanCreateEnvironments() throws Exception {
         UserSession owner = register("Env Owner", uniqueEmail("envowner"), "Env Org", "Nexora!EnvOwner2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
-                Map.of("name", "Default Start"), 201));
+                Map.of("name", "Empty Start"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        assertEquals(3, project.path("environments").size());
-        JsonNode defaults = json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments");
-        assertEquals(3, defaults.size());
-        String[][] expectedDefaults = {
-                {"Development", "development", "DEVELOPMENT", "OPEN", "DEVELOPERS", "Local and shared development configuration"},
-                {"Staging", "staging", "STAGING", "OPEN", "DEVELOPERS", "Pre-production verification"},
-                {"Production", "production", "PRODUCTION", "RESTRICTED", "ADMINS", "Restricted production configuration"},
-        };
-        for (int i = 0; i < expectedDefaults.length; i++) {
-            JsonNode env = defaults.get(i);
-            assertEquals(expectedDefaults[i][0], env.path("name").asText());
-            assertEquals(expectedDefaults[i][1], env.path("slug").asText());
-            assertEquals(expectedDefaults[i][2], env.path("type").asText());
-            assertEquals(expectedDefaults[i][3], env.path("accessMode").asText());
-            assertEquals(expectedDefaults[i][4], env.path("revealPolicy").asText());
-            assertEquals(expectedDefaults[i][5], env.path("description").asText());
-            assertEquals(0, env.path("version").asLong());
-            assertEquals(0, env.path("variableCount").asLong());
-            assertEquals(0, env.path("secretCount").asLong());
-        }
+        assertEquals(0, project.path("environments").size());
+        assertEquals(0, json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments").size());
 
         // A developer joins the project and can add environments (including restricted ones).
         String devEmail = uniqueEmail("envdev");
@@ -412,9 +394,9 @@ class NexoraIntegrationTest {
                 Map.of("name", "Restricted Test", "type", "TESTING", "accessMode", "RESTRICTED"), 201));
         assertFalse(viewerRestricted.path("canWrite").asBoolean());
 
-        // Environments can be added and removed freely, including all defaults and the final one.
+        // Environments can be added and removed freely, including the final one.
         JsonNode withEnvs = json(apiGet(owner, "/api/v1/projects/" + projectId, 200));
-        assertEquals(7, withEnvs.path("environments").size());
+        assertEquals(4, withEnvs.path("environments").size());
         for (JsonNode env : withEnvs.path("environments")) {
             perform(owner, delete("/api/v1/environments/" + env.path("id").asText()), null, 204);
         }
@@ -944,20 +926,9 @@ class NexoraIntegrationTest {
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "CLI App"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        JsonNode envs = project.path("environments");
-        assertEquals(3, envs.size());
-        String devId = null;
-        String prodId = null;
-        for (JsonNode env : envs) {
-            if ("development".equals(env.path("slug").asText())) {
-                devId = env.path("id").asText();
-            }
-            if ("production".equals(env.path("slug").asText())) {
-                prodId = env.path("id").asText();
-            }
-        }
-        assertNotNull(devId);
-        assertNotNull(prodId);
+        assertEquals(0, project.path("environments").size());
+        String devId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS").toString();
+        String prodId = createEnvironment(owner, projectId, "Production", "PRODUCTION", "RESTRICTED", "ADMINS").toString();
         perform(owner, post("/api/v1/environments/" + devId + "/variables"),
                 Map.of("key", "APP_NAME", "value", "CLI Dev", "description", "shared"), 201);
         perform(owner, post("/api/v1/environments/" + devId + "/variables"),
@@ -976,7 +947,7 @@ class NexoraIntegrationTest {
         JsonNode listed = json(bearerGet(readToken, "/api/v1/cli/projects", 200));
         assertEquals(1, listed.path("projects").size());
         assertEquals("CLI App", listed.path("projects").get(0).path("name").asText());
-        assertEquals(3, listed.path("projects").get(0).path("environments").size());
+        assertEquals(2, listed.path("projects").get(0).path("environments").size());
 
         JsonNode compared = json(bearerGet(readToken,
                 "/api/v1/cli/projects/" + projectId + "/compare?base=" + devId + "&target=" + prodId, 200));

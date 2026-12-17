@@ -249,7 +249,7 @@ Run CLI `make cross` to produce static binaries for Linux, macOS, and Windows (a
 - [ ] TLS terminates in front of the frontend only; backend port 8080 is not internet-facing.
 - [ ] PostgreSQL connection uses TLS for non-local deployments.
 - [ ] Register the first user; invite a second owner for redundancy; enable MFA for admins.
-- [ ] Review the default Development, Staging, and Production environments created with each project; keep production environments `RESTRICTED` with `ADMINS` or `EXPLICIT` reveal and add explicit grants only where needed.
+- [ ] Create a project and add its environments; keep production environments `RESTRICTED` with `ADMINS` or `EXPLICIT` reveal and add explicit grants only where needed.
 - [ ] Create short-lived, environment-bound `sync:read` API tokens for CI/CD.
 - [ ] Configure backups: PostgreSQL dumps and KEK material separately; test restore (see operations.md).
 - [ ] Confirm `/actuator/health/readiness` and container health checks are green; scrape `/actuator/prometheus` only on an internal network if desired.
