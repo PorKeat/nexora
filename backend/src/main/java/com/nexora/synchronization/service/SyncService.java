@@ -2,6 +2,7 @@ package com.nexora.synchronization.service;
 
 import com.nexora.auth.security.AuthPrincipal;
 import com.nexora.common.web.RequestMeta.Actor;
+import com.nexora.environments.dto.EnvironmentDtos.CompareView;
 import com.nexora.synchronization.dto.SyncDtos.CliMeView;
 import com.nexora.synchronization.dto.SyncDtos.CliProjectsView;
 import com.nexora.synchronization.dto.SyncDtos.SyncApplyRequest;
@@ -32,4 +33,6 @@ public interface SyncService {
     public CliProjectsView cliProjects(AuthPrincipal principal);
 
     public CliMeView cliMe(AuthPrincipal principal);
+
+    public CompareView cliCompare(AuthPrincipal principal, UUID projectId, UUID baseEnvironmentId, UUID targetEnvironmentId);
 }

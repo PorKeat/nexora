@@ -13,6 +13,9 @@ import com.nexora.common.web.ApiException;
 import com.nexora.common.web.RequestMeta.Actor;
 import com.nexora.environments.dto.EnvironmentDtos.EnvironmentSummary;
 import com.nexora.environments.entity.Environment;
+import com.nexora.environments.model.AccessMode;
+import com.nexora.environments.model.EnvironmentType;
+import com.nexora.environments.model.RevealPolicy;
 import com.nexora.environments.repository.EnvironmentAccessRepository;
 import com.nexora.environments.repository.EnvironmentRepository;
 import com.nexora.notifications.service.NotificationService;
@@ -136,7 +139,7 @@ public class ProjectServiceImpl implements ProjectService {
         project.setCreatedBy(actor.userId());
         project.setCreatedAt(now);
         project.setUpdatedAt(now);
-        projectRepository.save(project);
+        projectRepository.saveAndFlush(project);
 
         ProjectMember creatorMembership = new ProjectMember();
         creatorMembership.setId(UUID.randomUUID());
@@ -147,10 +150,47 @@ public class ProjectServiceImpl implements ProjectService {
         creatorMembership.setUpdatedAt(now);
         projectMemberRepository.save(creatorMembership);
 
-        // New projects start with no environments. Project members can add environments as needed.
+        List<Environment> defaults = List.of(
+                defaultEnvironment(project.getId(), "Development", "development", EnvironmentType.DEVELOPMENT,
+                        "Local and shared development configuration", AccessMode.OPEN, RevealPolicy.DEVELOPERS, 1,
+                        actor.userId(), now),
+                defaultEnvironment(project.getId(), "Staging", "staging", EnvironmentType.STAGING,
+                        "Pre-production verification", AccessMode.OPEN, RevealPolicy.DEVELOPERS, 2,
+                        actor.userId(), now),
+                defaultEnvironment(project.getId(), "Production", "production", EnvironmentType.PRODUCTION,
+                        "Restricted production configuration", AccessMode.RESTRICTED, RevealPolicy.ADMINS, 3,
+                        actor.userId(), now));
+        environmentRepository.saveAll(defaults);
+
         auditService.record(actor, organizationId, project.getId(), null, "PROJECT_CREATED", "project", project.getId(),
-                Map.of("name", project.getName(), "slug", project.getSlug(), "environments", 0));
+                Map.of("name", project.getName(), "slug", project.getSlug(), "environments", defaults.size()));
+        for (Environment env : defaults) {
+            auditService.record(actor, organizationId, project.getId(), env.getId(), "ENVIRONMENT_CREATED", "environment", env.getId(),
+                    Map.of("name", env.getName(), "slug", env.getSlug(), "type", env.getType().name(),
+                            "accessMode", env.getAccessMode().name(), "revealPolicy", env.getRevealPolicy().name(),
+                            "default", true));
+        }
         return getProject(principal, project.getId());
+    }
+
+    private static Environment defaultEnvironment(UUID projectId, String name, String slug, EnvironmentType type,
+                                                  String description, AccessMode accessMode, RevealPolicy revealPolicy,
+                                                  int position, UUID userId, Instant now) {
+        Environment env = new Environment();
+        env.setId(UUID.randomUUID());
+        env.setProjectId(projectId);
+        env.setName(name);
+        env.setSlug(slug);
+        env.setType(type);
+        env.setDescription(description);
+        env.setAccessMode(accessMode);
+        env.setRevealPolicy(revealPolicy);
+        env.setPosition(position);
+        env.setVersion(0);
+        env.setCreatedBy(userId);
+        env.setCreatedAt(now);
+        env.setUpdatedAt(now);
+        return env;
     }
 
     @Override

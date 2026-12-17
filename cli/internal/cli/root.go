@@ -73,10 +73,11 @@ values.
 
 Typical workflow:
   nexora login                      authenticate and store a CLI token
+  nexora list                       list accessible projects and environments
   nexora init                       bind this directory to an environment
-  nexora pull                       download values into .env
-  nexora push                       upload local changes safely
-  nexora status / diff              inspect local vs remote state
+  nexora status / diff              check sync state and compare local vs remote
+  nexora compare                    compare two remote environments (secrets masked)
+  nexora pull / push                sync values safely
   nexora run -- <command>           run a command with remote variables`,
 		Example: `  # Authenticate interactively (password prompt is hidden)
   nexora login
@@ -86,6 +87,11 @@ Typical workflow:
 
   # Bind the current directory to the "staging" environment of "acme-web"
   nexora init --project acme-web --env staging
+
+  # List environments, check local state, compare staging vs production
+  nexora list
+  nexora status
+  nexora compare --project acme-web --from staging --to production
 
   # Review and push local edits (deletions require --yes in CI)
   nexora diff
@@ -106,6 +112,7 @@ Typical workflow:
 		a.newPushCmd(),
 		a.newStatusCmd(),
 		a.newDiffCmd(),
+		a.newCompareCmd(),
 		a.newEnvCmd(),
 		a.newProjectsCmd(),
 		a.newRunCmd(),

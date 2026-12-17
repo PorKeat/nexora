@@ -185,3 +185,49 @@ type SyncApplyResult struct {
 	Unchanged int            `json:"unchanged"`
 	Summary   map[string]any `json:"summary"`
 }
+
+// CompareEnvironmentRef describes one side of a CLI environment comparison.
+type CompareEnvironmentRef struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Slug         string `json:"slug"`
+	Version      int64  `json:"version"`
+	AccessMode   string `json:"accessMode"`
+	RevealPolicy string `json:"revealPolicy"`
+	CanWrite     bool   `json:"canWrite"`
+	CanReveal    bool   `json:"canReveal"`
+}
+
+// CompareEntry is one variable comparison row. Secret values are omitted by
+// the server and flagged with the masked booleans.
+type CompareEntry struct {
+	Key             string  `json:"key"`
+	Status          string  `json:"status"`
+	Changed         bool    `json:"changed"`
+	BaseValue       *string `json:"baseValue,omitempty"`
+	TargetValue     *string `json:"targetValue,omitempty"`
+	BaseMasked      bool    `json:"baseMasked"`
+	TargetMasked    bool    `json:"targetMasked"`
+	BaseIsSecret    bool    `json:"baseIsSecret"`
+	TargetIsSecret  bool    `json:"targetIsSecret"`
+	BaseValueType   *string `json:"baseValueType,omitempty"`
+	TargetValueType *string `json:"targetValueType,omitempty"`
+}
+
+// CompareSummary holds aggregate counts for a comparison.
+type CompareSummary struct {
+	Total      int64 `json:"total"`
+	Same       int64 `json:"same"`
+	Changed    int64 `json:"changed"`
+	OnlyBase   int64 `json:"onlyBase"`
+	OnlyTarget int64 `json:"onlyTarget"`
+	Missing    int64 `json:"missing"`
+}
+
+// CompareResponse is returned by GET /api/v1/cli/projects/{projectId}/compare.
+type CompareResponse struct {
+	Base    CompareEnvironmentRef `json:"base"`
+	Target  CompareEnvironmentRef `json:"target"`
+	Summary CompareSummary        `json:"summary"`
+	Entries []CompareEntry        `json:"entries"`
+}

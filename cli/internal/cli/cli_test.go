@@ -139,6 +139,34 @@ func (f *cliFake) handle(w http.ResponseWriter, r *http.Request) {
 				{"id": cliStageID, "name": "Staging", "slug": "staging", "type": "STAGING", "accessMode": "OPEN", "revealPolicy": "DEVELOPERS", "version": func() int64 { f.mu.Lock(); defer f.mu.Unlock(); return f.envs[cliStageID].version }(), "variableCount": func() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.envs[cliStageID].vars) }(), "secretCount": 1, "canPull": true, "canWrite": true, "canReveal": true, "canManage": false},
 			},
 		}}})
+	case r.Method == "GET" && r.URL.Path == "/api/v1/cli/projects/"+cliProjID+"/compare":
+		base := r.URL.Query().Get("base")
+		target := r.URL.Query().Get("target")
+		if base == target {
+			writeErr(w, 422, "SAME_ENVIRONMENT", "Choose two different environments to compare", nil)
+			return
+		}
+		if base != cliStageID || target != cliProdID {
+			writeErr(w, 404, "NOT_FOUND", "Environment not found", nil)
+			return
+		}
+		ptr := func(v string) *string { return &v }
+		writeJSON(w, 200, api.CompareResponse{
+			Base: api.CompareEnvironmentRef{
+				ID: cliStageID, Name: "Staging", Slug: "staging", Version: 1,
+				AccessMode: "OPEN", RevealPolicy: "DEVELOPERS", CanWrite: true, CanReveal: true,
+			},
+			Target: api.CompareEnvironmentRef{
+				ID: cliProdID, Name: "Production", Slug: "production", Version: 3,
+				AccessMode: "RESTRICTED", RevealPolicy: "ADMINS", CanWrite: false, CanReveal: true,
+			},
+			Summary: api.CompareSummary{Total: 3, Changed: 1, OnlyBase: 1, OnlyTarget: 1},
+			Entries: []api.CompareEntry{
+				{Key: "API_KEY", Status: "ONLY_BASE", Changed: true, BaseMasked: true, BaseIsSecret: true, BaseValueType: ptr("STRING")},
+				{Key: "APP_NAME", Status: "CHANGED", Changed: true, BaseValue: ptr("Acme Web Staging"), TargetValue: ptr("Acme Web Prod"), BaseValueType: ptr("STRING"), TargetValueType: ptr("STRING")},
+				{Key: "DB_PASSWORD", Status: "ONLY_TARGET", Changed: true, TargetMasked: true, TargetIsSecret: true, TargetValueType: ptr("STRING")},
+			},
+		})
 	case strings.HasPrefix(r.URL.Path, "/api/v1/sync/environments/"):
 		f.handleSync(w, r, body)
 	default:

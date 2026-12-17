@@ -7,7 +7,9 @@ import com.nexora.auth.security.AuthPrincipal;
 import com.nexora.common.util.Hashes;
 import com.nexora.common.web.ApiException;
 import com.nexora.common.web.RequestMeta.Actor;
+import com.nexora.environments.dto.EnvironmentDtos.CompareView;
 import com.nexora.environments.entity.Environment;
+import com.nexora.environments.service.EnvironmentService;
 import com.nexora.organization.entity.Organization;
 import com.nexora.organization.entity.OrganizationMember;
 import com.nexora.organization.repository.OrganizationMemberRepository;
@@ -63,6 +65,7 @@ public class SyncServiceImpl implements SyncService {
     private final VariableCommandService commandService;
     private final com.nexora.secrets.service.EnvelopeCryptoService crypto;
     private final ApiTokenRepository apiTokenRepository;
+    private final EnvironmentService environmentService;
     private final Clock clock;
 
     public SyncServiceImpl(AccessService accessService,
@@ -73,6 +76,7 @@ public class SyncServiceImpl implements SyncService {
                            VariableCommandService commandService,
                            com.nexora.secrets.service.EnvelopeCryptoService crypto,
                            ApiTokenRepository apiTokenRepository,
+                           EnvironmentService environmentService,
                            Clock clock) {
         this.accessService = accessService;
         this.variableRepository = variableRepository;
@@ -82,6 +86,7 @@ public class SyncServiceImpl implements SyncService {
         this.commandService = commandService;
         this.crypto = crypto;
         this.apiTokenRepository = apiTokenRepository;
+        this.environmentService = environmentService;
         this.clock = clock;
     }
 
@@ -284,6 +289,26 @@ public class SyncServiceImpl implements SyncService {
         return new CliMeView(principal.userId(), principal.name(), principal.email(), principal.tokenId(),
                 token == null ? null : token.getName(), principal.tokenType(), new ArrayList<>(principal.scopes()),
                 token == null ? null : token.getExpiresAt(), principal.tokenProjectId(), principal.tokenEnvironmentId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CompareView cliCompare(AuthPrincipal principal, UUID projectId, UUID baseEnvironmentId, UUID targetEnvironmentId) {
+        accessService.assertTokenScope(principal, "sync:read");
+        if (baseEnvironmentId == null || targetEnvironmentId == null) {
+            throw ApiException.unprocessable("MISSING_ENVIRONMENTS", "Select two environments to compare");
+        }
+        if (baseEnvironmentId.equals(targetEnvironmentId)) {
+            throw ApiException.unprocessable("SAME_ENVIRONMENT", "Choose two different environments to compare");
+        }
+        EnvironmentAccessInfo baseInfo = accessService.resolveEnvironment(principal, baseEnvironmentId);
+        EnvironmentAccessInfo targetInfo = accessService.resolveEnvironment(principal, targetEnvironmentId);
+        accessService.assertTokenEnvironmentBinding(principal, baseInfo);
+        accessService.assertTokenEnvironmentBinding(principal, targetInfo);
+        if (!baseInfo.project().getId().equals(projectId) || !targetInfo.project().getId().equals(projectId)) {
+            throw ApiException.notFound("Environment");
+        }
+        return environmentService.compare(principal, projectId, baseEnvironmentId, targetEnvironmentId);
     }
 
     public static String etag(Environment env) {

@@ -11,11 +11,12 @@ import (
 
 func (a *app) newProjectsCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "projects",
-		Short: "List accessible projects and their environments",
-		Long: `List the organizations, projects, and environments your credentials can
-access, including versions, variable and secret counts, access mode, and
-capabilities. No variable values are shown.`,
+		Use:     "projects",
+		Aliases: []string{"list", "ls"},
+		Short:   "List accessible projects and their environments",
+		Long: `List the organizations, projects, and environments your CLI token can access,
+including versions, variable and secret counts, access mode, and capabilities.
+No variable values are shown. Also available as "nexora list" and "nexora ls".`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

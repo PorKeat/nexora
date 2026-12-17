@@ -96,7 +96,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/organizations/{orgId}/projects?status=ACTIVE\|ARCHIVED&page=&size=` | member | Accessible projects only. Bounded page size ≤48. Includes counts via batched aggregate queries. |
-| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?}` → 201 `ProjectDetail`. New projects start with no environments. Creator becomes project ADMIN. |
+| POST | `/organizations/{orgId}/projects` | org ≥ DEVELOPER | `{name, slug?, description?}` → 201 `ProjectDetail`. New projects start with three editable environments: Development and Staging (`OPEN` + `DEVELOPERS`, descriptions `Local and shared development configuration` / `Pre-production verification`) and Production (`RESTRICTED` + `ADMINS`, description `Restricted production configuration`). Creator becomes project ADMIN. |
 | GET | `/projects/{projectId}` | project member or org admin | `ProjectDetail` with accessible environments and capabilities. |
 | PATCH | `/projects/{projectId}` | project admin | `{name?, description?, status?}` (`ACTIVE`/`ARCHIVED`). Archiving makes environments read-only. |
 | DELETE | `/projects/{projectId}` | org admin/owner | Permanently deletes the project and its environments, variables, versions. Tokens bound to it cascade-delete. |
@@ -183,7 +183,8 @@ A pull executes in a `REPEATABLE_READ` snapshot so `version` and returned values
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/projects` | Accessible `{projects:[{id,name,slug,organizationId,organizationName,role,environments:[{id,name,slug,type,accessMode,revealPolicy,version,variableCount,secretCount,canPull,canWrite,canReveal,canManage}]}]}`. Token bindings filter results. |
+| GET | `/projects` | Accessible `{projects:[{id,name,slug,organizationId,organizationName,role,environments:[{id,name,slug,type,accessMode,revealPolicy,version,variableCount,secretCount,canPull,canWrite,canReveal,canManage}]}]}`. Token bindings filter results. Used by `nexora list` / `nexora projects` / `nexora init` / `nexora env`. |
+| GET | `/projects/{projectId}/compare?base={envId}&target={envId}` | Compare two different environments in one accessible project (`sync:read`): same `CompareView` shape as the dashboard compare endpoint. Token org/project/environment bindings are enforced; secrets are compared server-side and never returned (`null` + mask flags). Used by `nexora compare`. |
 | GET | `/me` | `{userId,name,email,tokenId,tokenName,tokenType,scopes,tokenExpiresAt,projectId?,environmentId?}`. |
 
 ---

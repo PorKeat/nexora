@@ -115,7 +115,7 @@ export function CreateProjectDialog({
             </div>
           </div>
           <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            The project starts with <span className="font-medium text-foreground">no environments</span>. Any project member can add environments after creation.
+            Starts with <span className="font-medium text-foreground">Development, Staging, and Production</span> environments. You can edit or remove them anytime.
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

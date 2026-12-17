@@ -195,6 +195,20 @@ func (c *Client) Projects(ctx context.Context) (*ProjectsResponse, error) {
 	return &out, nil
 }
 
+// Compare compares two environments in one project through the CLI API. The
+// server compares secret values and returns them masked.
+func (c *Client) Compare(ctx context.Context, projectID, baseEnvironmentID, targetEnvironmentID string) (*CompareResponse, error) {
+	var out CompareResponse
+	q := url.Values{}
+	q.Set("base", baseEnvironmentID)
+	q.Set("target", targetEnvironmentID)
+	path := "/api/v1/cli/projects/" + url.PathEscape(projectID) + "/compare?" + q.Encode()
+	if _, err := c.do(ctx, http.MethodGet, path, nil, nil, DefaultTimeout, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Status returns version/count metadata for an environment without values.
 func (c *Client) Status(ctx context.Context, environmentID string) (*SyncStatus, error) {
 	var out SyncStatus

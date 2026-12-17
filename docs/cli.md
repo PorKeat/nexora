@@ -69,8 +69,10 @@ nexora login
 nexora init --project acme-web --env staging
 
 # 3. Day-to-day workflow
-nexora status              # local vs remote state, no values
+nexora list                # alias of projects: list projects and environments
+nexora status              # alias check: local vs remote state, no values
 nexora diff                # + added / ~ modified / - removed (secrets masked)
+nexora compare --project acme-web --from staging --to production  # remote env vs env, secrets masked
 nexora pull                # download values into .env (conditional GET)
 #   ... edit .env ...
 nexora push                # hash-only plan, then upload only changed values
@@ -133,7 +135,8 @@ Supporting endpoints:
 | `login` | `POST /api/v1/auth/cli/login` |
 | `logout` | `POST /api/v1/auth/cli/logout` |
 | `whoami` | `GET /api/v1/cli/me` |
-| `projects`, `init`, `env`, `run --env` | `GET /api/v1/cli/projects` |
+| `projects` / `list` / `ls`, `init`, `env`, `run --env` | `GET /api/v1/cli/projects` |
+| `compare` | `GET /api/v1/cli/projects/{projectId}/compare?base={envId}&target={envId}` |
 | `status` | `GET /api/v1/sync/environments/{id}/status` |
 | `pull` | `GET /api/v1/sync/environments/{id}` (with `If-None-Match`) |
 | `diff` | `GET .../status`, then `GET .../{id}` (only when needed) |
@@ -416,7 +419,7 @@ variable is set. Logout exits 0 even if server revocation fails.
 token expiry (with `(expired)` if past), and token project/environment bindings
 when present. Never prints the token itself.
 
-### `nexora projects`
+### `nexora projects` / `nexora list` / `nexora ls`
 
 `GET /api/v1/cli/projects`. Prints each organization, project (`Name (slug)`,
 role, id), and environment row with name, slug, version, variable/secret
@@ -454,9 +457,20 @@ never adds values to it). `--yes` confirms remote deletions without a prompt
 (required for non-interactive use). `--dry-run` prints the plan and exits 0
 without calling apply or modifying local state. See section 3.4.
 
+### `nexora compare [base] [target]`
+
+Compares two different remote environments in the same project through the CLI
+API. The server compares values and never returns secret values; secrets are
+rendered as `••••••••`, missing keys as `—`, and non-secret values are
+truncated to 60 characters. Output shows base/target versions, summary counts
+(`keys · same · changed · only in base · only in target`), and a table with
+`KEY`, `STATUS`, `BASE`, `TARGET`, and `TYPE`. Environment and project names may
+be ids, slugs, or names. `--project` defaults to `.nexora.json` when run inside
+an initialized project. `nexora cmp` is an alias.
+
 ### `nexora status`
 
-Prints project, environment, environment id, local base version, remote
+Also available as `nexora check`. Prints project, environment, environment id, local base version, remote
 version, remote ETag, last synced time, remote variable/secret counts, local
 file state (`clean`, `modified`, `missing`), and the sync state:
 
@@ -715,10 +729,14 @@ Guidelines:
   `init`). HTTPS with normal certificate verification is recommended outside
   local development.
 - **Read-only tokens**: a token with only read scope (`sync:read`) can run
-  `projects`, `whoami`, `init`, `env`, `pull`, `status`, `diff`, and `run`.
-  `push` (including `--dry-run`, whose plan endpoint enforces write capability
-  on the server) requires write access and reveal capability on environments
-  that contain secrets; read-only tokens receive `403` errors.
+  `projects`/`list`, `whoami`, `init`, `env`, `status`/`check`, `diff`,
+  `compare`, `pull`, and `run`. `push` (including `--dry-run`, whose plan
+  endpoint enforces write capability on the server) requires write access and
+  reveal capability on environments that contain secrets; read-only tokens
+  receive `403` errors. `compare` never returns secret values, so it works with
+  `sync:read` even when the token owner cannot reveal secrets; environment-bound
+  tokens can only compare their bound environment and are rejected for a
+  different target.
 - **`push` in CI**: deletions require `--yes`; without it the push fails before
   calling apply. Use `--dry-run` first to review the plan, and `--message` to
   record context.

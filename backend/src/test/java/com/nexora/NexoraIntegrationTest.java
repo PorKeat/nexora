@@ -185,7 +185,7 @@ class NexoraIntegrationTest {
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
                 Map.of("name", "Payments API", "description", "Core payments"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        assertEquals(0, project.path("environments").size(), "New projects start with no environments");
+        assertEquals(3, project.path("environments").size(), "New projects start with default environments");
         assertTrue(project.path("capabilities").path("canCreateEnvironment").asBoolean());
         UUID devEnvId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
         UUID prodEnvId = createEnvironment(owner, projectId, "Production", "PRODUCTION", "RESTRICTED", "ADMINS");
@@ -341,13 +341,31 @@ class NexoraIntegrationTest {
     }
 
     @Test
-    void projectsStartEmptyAndEveryProjectMemberCanCreateEnvironments() throws Exception {
+    void projectsStartWithDefaultEnvironmentsAndMembersCanManageMore() throws Exception {
         UserSession owner = register("Env Owner", uniqueEmail("envowner"), "Env Org", "Nexora!EnvOwner2026");
         JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
-                Map.of("name", "Empty Start"), 201));
+                Map.of("name", "Default Start"), 201));
         UUID projectId = UUID.fromString(project.path("id").asText());
-        assertEquals(0, project.path("environments").size());
-        assertEquals(0, json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments").size());
+        assertEquals(3, project.path("environments").size());
+        JsonNode defaults = json(apiGet(owner, "/api/v1/projects/" + projectId, 200)).path("environments");
+        assertEquals(3, defaults.size());
+        String[][] expectedDefaults = {
+                {"Development", "development", "DEVELOPMENT", "OPEN", "DEVELOPERS", "Local and shared development configuration"},
+                {"Staging", "staging", "STAGING", "OPEN", "DEVELOPERS", "Pre-production verification"},
+                {"Production", "production", "PRODUCTION", "RESTRICTED", "ADMINS", "Restricted production configuration"},
+        };
+        for (int i = 0; i < expectedDefaults.length; i++) {
+            JsonNode env = defaults.get(i);
+            assertEquals(expectedDefaults[i][0], env.path("name").asText());
+            assertEquals(expectedDefaults[i][1], env.path("slug").asText());
+            assertEquals(expectedDefaults[i][2], env.path("type").asText());
+            assertEquals(expectedDefaults[i][3], env.path("accessMode").asText());
+            assertEquals(expectedDefaults[i][4], env.path("revealPolicy").asText());
+            assertEquals(expectedDefaults[i][5], env.path("description").asText());
+            assertEquals(0, env.path("version").asLong());
+            assertEquals(0, env.path("variableCount").asLong());
+            assertEquals(0, env.path("secretCount").asLong());
+        }
 
         // A developer joins the project and can add environments (including restricted ones).
         String devEmail = uniqueEmail("envdev");
@@ -394,9 +412,9 @@ class NexoraIntegrationTest {
                 Map.of("name", "Restricted Test", "type", "TESTING", "accessMode", "RESTRICTED"), 201));
         assertFalse(viewerRestricted.path("canWrite").asBoolean());
 
-        // Environments can be added and removed freely, including the final one.
+        // Environments can be added and removed freely, including all defaults and the final one.
         JsonNode withEnvs = json(apiGet(owner, "/api/v1/projects/" + projectId, 200));
-        assertEquals(4, withEnvs.path("environments").size());
+        assertEquals(7, withEnvs.path("environments").size());
         for (JsonNode env : withEnvs.path("environments")) {
             perform(owner, delete("/api/v1/environments/" + env.path("id").asText()), null, 204);
         }
@@ -918,6 +936,98 @@ class NexoraIntegrationTest {
         JsonNode overviewAfter = json(apiGet(owner, "/api/v1/organizations/" + owner.orgId() + "/security", 200));
         assertEquals(newKeyId.toString(), overviewAfter.path("activeDek").path("id").asText());
         assertEquals(2, overviewAfter.path("deks").size());
+    }
+
+    @Test
+    void cliTokensCanListSyncAndCompareButNotManage() throws Exception {
+        UserSession owner = register("CLI Owner", uniqueEmail("cli-owner"), "CLI Org", "Nexora!CliOwner2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "CLI App"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        JsonNode envs = project.path("environments");
+        assertEquals(3, envs.size());
+        String devId = null;
+        String prodId = null;
+        for (JsonNode env : envs) {
+            if ("development".equals(env.path("slug").asText())) {
+                devId = env.path("id").asText();
+            }
+            if ("production".equals(env.path("slug").asText())) {
+                prodId = env.path("id").asText();
+            }
+        }
+        assertNotNull(devId);
+        assertNotNull(prodId);
+        perform(owner, post("/api/v1/environments/" + devId + "/variables"),
+                Map.of("key", "APP_NAME", "value", "CLI Dev", "description", "shared"), 201);
+        perform(owner, post("/api/v1/environments/" + devId + "/variables"),
+                Map.of("key", "API_KEY", "value", "cli-dev-secret-123", "isSecret", true), 201);
+        perform(owner, post("/api/v1/environments/" + prodId + "/variables"),
+                Map.of("key", "APP_NAME", "value", "CLI Prod"), 201);
+        perform(owner, post("/api/v1/environments/" + prodId + "/variables"),
+                Map.of("key", "API_KEY", "value", "cli-prod-secret-456", "isSecret", true), 201);
+        perform(owner, post("/api/v1/environments/" + prodId + "/variables"),
+                Map.of("key", "PROD_ONLY", "value", "prod-value"), 201);
+
+        JsonNode created = json(perform(owner, post("/api/v1/tokens"),
+                Map.of("name", "CLI Read Token", "organizationId", owner.orgId().toString(),
+                        "scopes", List.of("sync:read"), "projectId", projectId.toString(), "expiresInDays", 30), 201));
+        String readToken = created.path("apiToken").asText();
+        JsonNode listed = json(bearerGet(readToken, "/api/v1/cli/projects", 200));
+        assertEquals(1, listed.path("projects").size());
+        assertEquals("CLI App", listed.path("projects").get(0).path("name").asText());
+        assertEquals(3, listed.path("projects").get(0).path("environments").size());
+
+        JsonNode compared = json(bearerGet(readToken,
+                "/api/v1/cli/projects/" + projectId + "/compare?base=" + devId + "&target=" + prodId, 200));
+        assertEquals("Development", compared.path("base").path("name").asText());
+        assertEquals("Production", compared.path("target").path("name").asText());
+        assertEquals(3, compared.path("summary").path("total").asLong());
+        assertEquals(2, compared.path("summary").path("changed").asLong());
+        assertEquals(1, compared.path("summary").path("onlyTarget").asLong());
+        assertFalse(compared.toString().contains("cli-dev-secret-123"));
+        assertFalse(compared.toString().contains("cli-prod-secret-456"));
+        boolean secretMasked = false;
+        boolean appNameCompared = false;
+        boolean onlyTargetCompared = false;
+        for (JsonNode entry : compared.path("entries")) {
+            String key = entry.path("key").asText();
+            if ("API_KEY".equals(key)) {
+                secretMasked = entry.path("changed").asBoolean() && entry.path("baseMasked").asBoolean() && entry.path("targetMasked").asBoolean()
+                        && (entry.path("baseValue").isMissingNode() || entry.path("baseValue").isNull())
+                        && (entry.path("targetValue").isMissingNode() || entry.path("targetValue").isNull());
+            } else if ("APP_NAME".equals(key)) {
+                appNameCompared = "CHANGED".equals(entry.path("status").asText())
+                        && "CLI Dev".equals(entry.path("baseValue").asText())
+                        && "CLI Prod".equals(entry.path("targetValue").asText());
+            } else if ("PROD_ONLY".equals(key)) {
+                onlyTargetCompared = "ONLY_TARGET".equals(entry.path("status").asText())
+                        && (entry.path("baseValue").isMissingNode() || entry.path("baseValue").isNull())
+                        && "prod-value".equals(entry.path("targetValue").asText());
+            }
+        }
+        assertTrue(secretMasked);
+        assertTrue(appNameCompared);
+        assertTrue(onlyTargetCompared);
+
+        // Tokens can read sync status but still cannot call management endpoints.
+        bearerGet(readToken, "/api/v1/sync/environments/" + devId + "/status", 200);
+        assertEquals("TOKEN_NOT_ALLOWED", errorCode(bearerGet(readToken, "/api/v1/projects/" + projectId, 403)));
+        assertEquals("SAME_ENVIRONMENT", errorCode(bearerGet(readToken,
+                "/api/v1/cli/projects/" + projectId + "/compare?base=" + devId + "&target=" + devId, 422)));
+
+        // A write-only scope cannot compare, and an environment-bound token cannot compare a different environment.
+        JsonNode writeOnly = json(perform(owner, post("/api/v1/tokens"),
+                Map.of("name", "CLI Write Token", "organizationId", owner.orgId().toString(),
+                        "scopes", List.of("sync:write"), "expiresInDays", 30), 201));
+        assertEquals("TOKEN_SCOPE_REQUIRED", errorCode(bearerGet(writeOnly.path("apiToken").asText(),
+                "/api/v1/cli/projects/" + projectId + "/compare?base=" + devId + "&target=" + prodId, 403)));
+        JsonNode envBound = json(perform(owner, post("/api/v1/tokens"),
+                Map.of("name", "CLI Env Token", "organizationId", owner.orgId().toString(),
+                        "scopes", List.of("sync:read"), "projectId", projectId.toString(),
+                        "environmentId", devId, "expiresInDays", 30), 201));
+        assertEquals("TOKEN_BINDING_MISMATCH", errorCode(bearerGet(envBound.path("apiToken").asText(),
+                "/api/v1/cli/projects/" + projectId + "/compare?base=" + devId + "&target=" + prodId, 403)));
     }
 
     @Test

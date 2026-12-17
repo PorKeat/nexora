@@ -19,7 +19,7 @@ Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle
 - **Central environment variables** across Development, Staging, Production, Testing, or custom environments with descriptions, tags, value types, tags, and rotation reminders.
 - **Real secret protection** — AES-256-GCM envelope encryption with per-organization data keys (DEKs) wrapped by an external master key (KEK). Secret plaintext is never stored in PostgreSQL. Masked by default; reveal is a separate, audited permission.
 - **Versioning and rollback** — every change creates an immutable snapshot + per-variable change records under a row lock. Roll back to any version as a new version; historical secret values stay masked in version views.
-- **Fast, conflict-safe sync** — `nexora pull`, `push`, `status`, `diff`, `env`, `projects`, `run`. ETag/304 pulls skip unchanged data; pushes send a hash-only plan first, then upload only changed values. Concurrent edits are rejected with `409 VERSION_CONFLICT` instead of overwriting.
+- **Fast, conflict-safe sync** — `nexora list`, `status`/`check`, `pull`, `push`, `diff`, `compare`, `env`, `run`. ETag/304 pulls skip unchanged data; pushes send a hash-only plan first, then upload only changed values. Concurrent edits are rejected with `409 VERSION_CONFLICT` instead of overwriting. CLI/API tokens can list, sync, and compare while management endpoints remain session-only.
 - **Team collaboration** — organizations, invitations, project memberships, org roles (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`), project roles (`ADMIN`, `DEVELOPER`, `VIEWER`), and per-environment access and reveal policies.
 - **Governance** — append-only audit log (auth, reveals, exports, sync pulls/pushes, changes, key rotations), in-app notifications, secret-reveal/export alerts, signed webhooks with SSRF guardrails.
 - **CI/CD ready** — scoped, expiring, revocable API tokens, `nexora run --env production -- <command>` injection without writing `.env`, documented GitHub Actions / GitLab / Jenkins / Docker / Kubernetes / Argo CD recipes.
@@ -124,7 +124,8 @@ make build                      # bin/nexora (host platform)
 # or: make cross                # dist/ static binaries: linux/darwin/windows × amd64/arm64
 
 ./bin/nexora login --api-url http://localhost:8080
-./bin/nexora projects
+./bin/nexora list
+./bin/nexora compare --project dric --from staging --to production
 ./bin/nexora init --project payments-api --env development
 ./bin/nexora pull
 ./bin/nexora diff
@@ -174,7 +175,7 @@ Each environment has:
 - **Reveal policy**: `DEVELOPERS` (effective env developers + admins), `ADMINS` (admins only), or `EXPLICIT` (project admins + explicitly granted members with reveal permission).
 - **Secure type-aware presets**: `PRODUCTION`, `STAGING`, and `CUSTOM` default to `RESTRICTED` + `EXPLICIT`; `DEVELOPMENT` and `TESTING` default to `OPEN` + `DEVELOPERS`. The New environment dialog applies the recommended preset as you change Type, lets you override it, and warns when a sensitive environment is less strict than recommended. Per-member reveal switches only apply under `EXPLICIT`, and switching away from `EXPLICIT` clears those flags.
 
-New projects start with no environments. Any project member can add environments; each environment's access mode and reveal policy control who can read, write, and reveal secrets. A developer who creates a restricted environment receives an explicit developer grant without reveal access. Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants. Members with write but no reveal can edit secret metadata only; changing secret material, rotating, rolling back to snapshots with secrets, importing over secrets, or copying over secrets requires reveal permission.
+New projects start with three editable defaults: **Development** (Open, Developer reveal), **Staging** (Open, Developer reveal), and **Production** (Restricted, Admin reveal). Any project member can add more environments or remove them; each environment's access mode and reveal policy control who can read, write, and reveal secrets. A developer who creates a restricted environment receives an explicit developer grant without reveal access. Organization admins always have full access. Project viewers can never receive developer or reveal access through environment grants. Members with write but no reveal can edit secret metadata only; changing secret material, rotating, rolling back to snapshots with secrets, importing over secrets, or copying over secrets requires reveal permission.
 
 ### Secret visibility
 
