@@ -57,9 +57,11 @@ const COMMANDS: Array<{ command: string; description: string }> = [
   { command: "nexora status", description: "Check local and remote sync state." },
   { command: "nexora pull", description: "Download environment values into .env." },
   { command: "nexora diff", description: "Compare local .env with remote. Secrets stay masked." },
+  { command: "nexora merge", description: "Merge local .env with remote and resolve conflicts." },
   { command: "nexora compare --from staging --to production", description: "Compare two environments. Secrets stay masked." },
   { command: "nexora push --message \"Update config\"", description: "Send local changes to the environment." },
   { command: "nexora run -- npm start", description: "Run a command with remote variables." },
+  { command: "nexora whoami", description: "Show the current token, scopes, and bindings." },
 ];
 
 export default function CliPage() {
@@ -90,7 +92,7 @@ export NEXORA_TOKEN=nexora_...
 nexora list`;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="space-y-4">
       <PageHeader
         title="CLI"
         description="Install the Nexora CLI and manage environments from your terminal."

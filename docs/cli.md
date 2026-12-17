@@ -73,6 +73,7 @@ nexora init --project acme-web --env staging
 nexora list                # alias of projects: list projects and environments
 nexora status              # alias check: local vs remote state, no values
 nexora diff                # + added / ~ modified / - removed (secrets masked)
+nexora merge               # merge local .env with remote and resolve conflicts
 nexora compare --project acme-web --from staging --to production  # remote env vs env, secrets masked
 nexora pull                # download values into .env (conditional GET)
 #   ... edit .env ...
@@ -137,6 +138,7 @@ Supporting endpoints:
 | `logout` | `POST /api/v1/auth/cli/logout` |
 | `whoami` | `GET /api/v1/cli/me` |
 | `projects` / `list` / `ls`, `init`, `env`, `run --env` | `GET /api/v1/cli/projects` |
+| `merge` | `GET /api/v1/sync/environments/{id}` (unconditional), then `POST .../apply` only when local/merged changes must be uploaded |
 | `compare` | `GET /api/v1/cli/projects/{projectId}/compare?base={envId}&target={envId}` |
 | `status` | `GET /api/v1/sync/environments/{id}/status` |
 | `pull` | `GET /api/v1/sync/environments/{id}` (with `If-None-Match`) |
@@ -458,6 +460,30 @@ never adds values to it). `--yes` confirms remote deletions without a prompt
 (required for non-interactive use). `--dry-run` prints the plan and exits 0
 without calling apply or modifying local state. See section 3.4.
 
+### `nexora merge [--prefer-local | --prefer-remote] [--dry-run] [--message <text>]`
+
+Compares the local `.env` with the remote environment and merges both sides:
+
+- keys only in local `.env` are uploaded;
+- keys only in the remote environment are added to local `.env`;
+- keys present on both sides with different values are conflicts — choose local
+  or remote for each;
+- no keys are ever deleted by merge; the result is the union of both sides.
+
+After a successful merge, `.env`, `.env.example`, `.nexora.json` baseline, and
+the remote environment are in sync. The merge uses the remote version as the
+optimistic-concurrency base, so a concurrent remote change makes `apply` fail
+without modifying local files; re-run `nexora merge`. Missing local `.env`
+files are materialized from the remote environment.
+
+Interactive runs prompt for each conflict and show non-secret local/remote
+values (secret values stay masked as `•••••••• (secret)`). Non-interactive runs
+must specify `--prefer-local` or `--prefer-remote` when conflicts exist. Use
+`--dry-run` to preview the merge summary without writing files or uploading
+anything. Conflict summaries show key names only; secret values are never
+printed. Uploading local-only keys or local-resolved conflicts requires a token
+with `sync:write` scope and write + reveal capability in the environment.
+
 ### `nexora compare [base] [target]`
 
 Compares two different remote environments in the same project through the CLI
@@ -731,10 +757,12 @@ Guidelines:
   local development.
 - **Read-only tokens**: a token with only read scope (`sync:read`) can run
   `projects`/`list`, `whoami`, `init`, `env`, `status`/`check`, `diff`,
-  `compare`, `pull`, and `run`. `push` (including `--dry-run`, whose plan
-  endpoint enforces write capability on the server) requires write access and
-  reveal capability on environments that contain secrets; read-only tokens
-  receive `403` errors. `compare` never returns secret values, so it works with
+  `compare`, `pull`, and `run`. `merge --dry-run` also works read-only, while a
+  real `merge` that needs to upload local-only keys or local-resolved conflicts
+  requires `sync:write` plus write and reveal capability. `push` (including
+  `--dry-run`, whose plan endpoint enforces write capability on the server)
+  requires write access and reveal capability on environments that contain
+  secrets; read-only tokens receive `403` errors. `compare` never returns secret values, so it works with
   `sync:read` even when the token owner cannot reveal secrets; environment-bound
   tokens can only compare their bound environment and are rejected for a
   different target.
@@ -755,9 +783,10 @@ Guidelines:
 ## 9. Security properties
 
 - **No secret values in output or logs**: commands never print variable
-  values. `status` and plan output show key names/counts only; `diff` masks
-  secrets as `••••••••`; errors never include request or response bodies,
-  tokens, or local file contents.
+  values. `status`, merge summaries, and plan output show key names/counts
+  only; `diff` and interactive merge conflict prompts mask secrets as
+  `••••••••`; errors never include request or response bodies, tokens, or local
+  file contents.
 - **Passwords and tokens**: passwords are read from stdin or a hidden prompt
   (`term.ReadPassword`), never from argv flags, never echoed, never stored.
   Tokens are stored only in the global config file (`0600` inside a `0700`

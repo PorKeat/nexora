@@ -78,6 +78,7 @@ Typical workflow:
   nexora status / diff              check sync state and compare local vs remote
   nexora compare                    compare two remote environments (secrets masked)
   nexora pull / push                sync values safely
+  nexora merge                      merge local .env with remote (resolve conflicts)
   nexora run -- <command>           run a command with remote variables`,
 		Example: `  # Authenticate interactively (password prompt is hidden)
   nexora login
@@ -97,6 +98,10 @@ Typical workflow:
   nexora diff
   nexora push --message "Update API settings" --yes
 
+  # Merge both sides when local and remote diverged
+  nexora merge --dry-run
+  nexora merge
+
   # Run a command with the staging environment without touching .env
   nexora run --env staging -- npm run build`,
 	}
@@ -110,6 +115,7 @@ Typical workflow:
 		a.newInitCmd(),
 		a.newPullCmd(),
 		a.newPushCmd(),
+		a.newMergeCmd(),
 		a.newStatusCmd(),
 		a.newDiffCmd(),
 		a.newCompareCmd(),

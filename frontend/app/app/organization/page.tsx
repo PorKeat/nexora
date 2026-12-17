@@ -66,7 +66,7 @@ export default function OrganizationPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <PageHeader title="Organization" description="General settings and session policy." actions={<OrgRoleBadge role={activeOrg.role} />} />
 
       {query.isLoading ? (

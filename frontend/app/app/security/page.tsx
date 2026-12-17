@@ -51,7 +51,7 @@ export default function SecuritySettingsPage() {
 
   if (!isAdmin) {
     return (
-      <div className="mx-auto max-w-5xl">
+      <div>
         <PageHeader title="Security" description="Encryption keys and secret policies." />
         <AdminRequired title="Security settings require organization admin access" />
       </div>
@@ -98,7 +98,7 @@ export default function SecuritySettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <PageHeader
         title="Security"
         description="Encryption keys and secret policies."

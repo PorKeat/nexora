@@ -122,7 +122,7 @@ export default function ProjectSettingsPage() {
   const isArchived = project.status === "ARCHIVED";
 
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="space-y-5">
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>

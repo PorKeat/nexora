@@ -492,7 +492,7 @@ export default function SettingsPage() {
   const localEnabled = providersQuery.data?.localEnabled ?? false;
   if (!user) return null;
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <PageHeader title="Personal settings" description="Profile, sign-in, and active sessions." />
       <div className="space-y-4">
         <ProfileCard user={user} />
