@@ -42,10 +42,12 @@ import com.nexora.projects.entity.Project;
 import com.nexora.projects.entity.ProjectMember;
 import com.nexora.projects.model.ProjectRole;
 import com.nexora.projects.repository.ProjectMemberRepository;
+import com.nexora.realtime.RealtimeNotifier;
 import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.variables.entity.EnvironmentVariable;
 import com.nexora.variables.repository.EnvironmentVariableRepository;
 
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +69,7 @@ import java.util.UUID;
 public class EnvironmentServiceImpl implements EnvironmentService {
 
     private final EnvironmentRepository environmentRepository;
+    private final EntityManager entityManager;
     private final EnvironmentAccessRepository environmentAccessRepository;
     private final EnvironmentVariableRepository variableRepository;
     private final ProjectMemberRepository projectMemberRepository;
@@ -76,10 +79,12 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     private final EnvelopeCryptoService crypto;
     private final AuditService auditService;
     private final NotificationService notificationService;
+    private final RealtimeNotifier realtimeNotifier;
     private final AppProperties properties;
     private final Clock clock;
 
     public EnvironmentServiceImpl(EnvironmentRepository environmentRepository,
+                                  EntityManager entityManager,
                                   EnvironmentAccessRepository environmentAccessRepository,
                                   EnvironmentVariableRepository variableRepository,
                                   ProjectMemberRepository projectMemberRepository,
@@ -89,9 +94,11 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                                   EnvelopeCryptoService crypto,
                                   AuditService auditService,
                                   NotificationService notificationService,
+                                  RealtimeNotifier realtimeNotifier,
                                   AppProperties properties,
                                   Clock clock) {
         this.environmentRepository = environmentRepository;
+        this.entityManager = entityManager;
         this.environmentAccessRepository = environmentAccessRepository;
         this.variableRepository = variableRepository;
         this.projectMemberRepository = projectMemberRepository;
@@ -101,6 +108,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         this.crypto = crypto;
         this.auditService = auditService;
         this.notificationService = notificationService;
+        this.realtimeNotifier = realtimeNotifier;
         this.properties = properties;
         this.clock = clock;
     }
@@ -175,6 +183,8 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                     principal.userId(), Map.of("accessLevel", creatorGrantLevel.name(), "canRevealSecrets", false,
                             "reason", "RESTRICTED_ENVIRONMENT_CREATOR"));
         }
+        realtimeNotifier.environmentChanged(project.getOrganizationId(), projectId, env.getId(), env.getVersion(),
+                "ENVIRONMENT_CREATED", actor);
         return getEnvironment(principal, env.getId());
     }
 
@@ -203,7 +213,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (!info.canManage()) {
             throw ApiException.forbidden("PROJECT_ADMIN_REQUIRED", "Project administrator access is required to change environment settings");
         }
-        Environment env = environmentRepository.findByIdForUpdate(environmentId).orElseThrow(() -> ApiException.notFound("Environment"));
+        Environment env = lockEnvironment(environmentId);
         Map<String, Object> changed = new LinkedHashMap<>();
         if (request.name() != null) {
             String name = validateEnvironmentName(request.name());
@@ -244,6 +254,8 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             }
             auditService.record(actor, info.project().getOrganizationId(), info.project().getId(), env.getId(),
                     "ENVIRONMENT_UPDATED", "environment", env.getId(), changed);
+            realtimeNotifier.environmentChanged(info.project().getOrganizationId(), info.project().getId(), env.getId(),
+                    env.getVersion(), "ENVIRONMENT_UPDATED", actor);
         } else if (env.getRevealPolicy() != RevealPolicy.EXPLICIT) {
             // Defensive cleanup for legacy rows: reveal flags only apply under EXPLICIT.
             environmentAccessRepository.clearRevealFlags(environmentId);
@@ -259,10 +271,12 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             throw ApiException.forbidden("PROJECT_ADMIN_REQUIRED", "Project administrator access is required to delete environments");
         }
         UUID projectId = info.project().getId();
-        Environment env = info.environment();
+        Environment env = lockEnvironment(environmentId);
         environmentRepository.delete(env);
         auditService.record(actor, info.project().getOrganizationId(), projectId, environmentId, "ENVIRONMENT_DELETED",
                 "environment", environmentId, Map.of("name", env.getName(), "slug", env.getSlug(), "version", env.getVersion()));
+        realtimeNotifier.environmentChanged(info.project().getOrganizationId(), projectId, environmentId, env.getVersion(),
+                "ENVIRONMENT_DELETED", actor);
     }
 
     @Override
@@ -313,6 +327,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (!info.canManage()) {
             throw ApiException.forbidden("PROJECT_ADMIN_REQUIRED", "Project administrator access is required to manage environment access");
         }
+        Environment env = lockEnvironment(environmentId);
         Project project = info.project();
         OrganizationMember orgMember = organizationMemberRepository.findByOrganizationIdAndUserId(project.getOrganizationId(), userId)
                 .orElseThrow(() -> ApiException.unprocessable("ORG_MEMBER_NOT_FOUND", "User is not a member of the organization"));
@@ -328,7 +343,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (projectMember.getRole() == ProjectRole.VIEWER && (request.accessLevel() == EnvAccessLevel.DEVELOPER || canReveal)) {
             throw ApiException.unprocessable("PROJECT_ROLE_TOO_LOW", "Project viewers cannot receive developer or secret-reveal access");
         }
-        if (canReveal && info.environment().getRevealPolicy() != RevealPolicy.EXPLICIT) {
+        if (canReveal && env.getRevealPolicy() != RevealPolicy.EXPLICIT) {
             throw ApiException.unprocessable("REVEAL_POLICY_NOT_EXPLICIT",
                     "Per-member reveal requires the Explicit secret reveal policy");
         }
@@ -353,13 +368,15 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                 Map.of("accessLevel", request.accessLevel().name(), "canRevealSecrets", canReveal,
                         "email", user == null ? "" : user.getEmail()));
         if (user != null) {
-            String message = "Your access to " + info.environment().getName() + " in " + project.getName() + " is "
+            String message = "Your access to " + env.getName() + " in " + project.getName() + " is "
                     + request.accessLevel().name() + (canReveal ? " with secret reveal." : ".");
             // In-app only; never include secret values or environment values.
             notificationService.notifyUser(userId, project.getOrganizationId(), project.getId(), environmentId,
                     "ENV_ACCESS_CHANGED", "Environment access updated", message,
                     "/app/projects/" + project.getId() + "/environments/" + environmentId);
         }
+        realtimeNotifier.environmentChanged(project.getOrganizationId(), project.getId(), environmentId, env.getVersion(),
+                "ENV_ACCESS_CHANGED", actor);
         return getEnvironmentAccess(principal, environmentId);
     }
 
@@ -370,6 +387,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (!info.canManage()) {
             throw ApiException.forbidden("PROJECT_ADMIN_REQUIRED", "Project administrator access is required to manage environment access");
         }
+        Environment env = lockEnvironment(environmentId);
         EnvironmentAccess access = environmentAccessRepository.findByEnvironmentIdAndUserId(environmentId, userId)
                 .orElseThrow(() -> ApiException.notFound("Environment access grant"));
         environmentAccessRepository.delete(access);
@@ -379,10 +397,19 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (user != null) {
             notificationService.notifyUser(userId, info.project().getOrganizationId(), info.project().getId(), environmentId,
                     "ENV_ACCESS_CHANGED", "Environment access updated",
-                    "Your explicit access grant for " + info.environment().getName() + " was removed.",
+                    "Your explicit access grant for " + env.getName() + " was removed.",
                     "/app/projects/" + info.project().getId() + "/environments/" + environmentId);
         }
+        realtimeNotifier.environmentChanged(info.project().getOrganizationId(), info.project().getId(), environmentId,
+                env.getVersion(), "ENV_ACCESS_REMOVED", actor);
         return getEnvironmentAccess(principal, environmentId);
+    }
+
+    private Environment lockEnvironment(UUID environmentId) {
+        Environment env = environmentRepository.findByIdForUpdate(environmentId)
+                .orElseThrow(() -> ApiException.notFound("Environment"));
+        entityManager.refresh(env);
+        return env;
     }
 
     @Override

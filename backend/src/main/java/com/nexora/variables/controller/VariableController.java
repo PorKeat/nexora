@@ -85,8 +85,9 @@ public class VariableController {
 
     @DeleteMapping("/variables/{variableId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID environmentId,
-                                       @PathVariable UUID variableId) {
-        commandService.deleteVariable(principal, RequestMeta.actor(principal), environmentId, variableId);
+                                       @PathVariable UUID variableId,
+                                       @RequestParam(required = false) Long baseVersion) {
+        commandService.deleteVariable(principal, RequestMeta.actor(principal), environmentId, variableId, baseVersion);
         return ResponseEntity.noContent().build();
     }
 
@@ -148,6 +149,7 @@ public class VariableController {
     public RollbackResult rollback(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID environmentId,
                                    @PathVariable long versionNumber, @Valid @RequestBody(required = false) VariableDtos.RollbackRequest request) {
         String message = request == null ? null : request.message();
-        return commandService.rollback(principal, RequestMeta.actor(principal), environmentId, versionNumber, message);
+        Long baseVersion = request == null ? null : request.baseVersion();
+        return commandService.rollback(principal, RequestMeta.actor(principal), environmentId, versionNumber, message, baseVersion);
     }
 }

@@ -14,6 +14,7 @@ import com.nexora.integrations.service.WebhookService;
 import com.nexora.integrations.support.WebhookEvents;
 import com.nexora.notifications.service.NotificationService;
 import com.nexora.projects.entity.Project;
+import com.nexora.realtime.RealtimeNotifier;
 import com.nexora.secrets.model.EncryptedPayload;
 import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.variables.dto.VariableDtos.AddVariableRequest;
@@ -41,6 +42,7 @@ import com.nexora.versioning.repository.EnvironmentVersionRepository;
 import com.nexora.versioning.repository.EnvironmentVersionVariableRepository;
 import com.nexora.versioning.service.VersioningService;
 
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,6 +65,7 @@ import java.util.UUID;
 public class VariableCommandServiceImpl implements VariableCommandService {
 
     private final EnvironmentRepository environmentRepository;
+    private final EntityManager entityManager;
     private final EnvironmentVariableRepository variableRepository;
     private final EnvironmentVersionRepository versionRepository;
     private final EnvironmentVersionVariableRepository snapshotRepository;
@@ -71,12 +74,14 @@ public class VariableCommandServiceImpl implements VariableCommandService {
     private final VersioningService versioningService;
     private final NotificationService notificationService;
     private final WebhookService webhookService;
+    private final RealtimeNotifier realtimeNotifier;
     private final AuditService auditService;
     private final ConfigFormats configFormats;
     private final AppProperties properties;
     private final Clock clock;
 
     public VariableCommandServiceImpl(EnvironmentRepository environmentRepository,
+                                      EntityManager entityManager,
                                       EnvironmentVariableRepository variableRepository,
                                       EnvironmentVersionRepository versionRepository,
                                       EnvironmentVersionVariableRepository snapshotRepository,
@@ -85,11 +90,13 @@ public class VariableCommandServiceImpl implements VariableCommandService {
                                       VersioningService versioningService,
                                       NotificationService notificationService,
                                       WebhookService webhookService,
+                                      RealtimeNotifier realtimeNotifier,
                                       AuditService auditService,
                                       ConfigFormats configFormats,
                                       AppProperties properties,
                                       Clock clock) {
         this.environmentRepository = environmentRepository;
+        this.entityManager = entityManager;
         this.variableRepository = variableRepository;
         this.versionRepository = versionRepository;
         this.snapshotRepository = snapshotRepository;
@@ -98,6 +105,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         this.versioningService = versioningService;
         this.notificationService = notificationService;
         this.webhookService = webhookService;
+        this.realtimeNotifier = realtimeNotifier;
         this.auditService = auditService;
         this.configFormats = configFormats;
         this.properties = properties;
@@ -112,6 +120,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
         requireWritable(info);
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, request.baseVersion());
         String key = VariableRules.validateKey(request.key());
         String value = request.value();
         ValueType type = request.valueType() == null ? ValueType.STRING : request.valueType();
@@ -172,6 +181,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
         requireWritable(info);
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, request.baseVersion());
         EnvironmentVariable variable = variableRepository.findByIdAndEnvironmentId(variableId, environmentId)
                 .orElseThrow(() -> ApiException.notFound("Variable"));
         Instant now = clock.instant();
@@ -300,10 +310,11 @@ public class VariableCommandServiceImpl implements VariableCommandService {
 
     @Override
     @Transactional
-    public void deleteVariable(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId) {
+    public void deleteVariable(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId, Long baseVersion) {
         EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
         requireWritable(info);
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, baseVersion);
         EnvironmentVariable variable = variableRepository.findByIdAndEnvironmentId(variableId, environmentId)
                 .orElseThrow(() -> ApiException.notFound("Variable"));
         ChangeRecord change = ChangeRecord.deleted(variable);
@@ -331,6 +342,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
                     "You need permission to reveal secrets in this environment to rotate a secret");
         }
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, request.baseVersion());
         EnvironmentVariable variable = variableRepository.findByIdAndEnvironmentId(variableId, environmentId)
                 .orElseThrow(() -> ApiException.notFound("Variable"));
         if (!variable.isSecret()) {
@@ -404,6 +416,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         VariableRules.validateAll(parsed, properties.getLimits().getMaxValueBytes(),
                 properties.getLimits().getMaxVariablesPerEnvironment());
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, request.baseVersion());
         UUID orgId = info.project().getOrganizationId();
         Instant now = clock.instant();
         Map<String, EnvironmentVariable> current = new HashMap<>();
@@ -526,6 +539,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         }
         String mode = parseMode(request.mode(), "merge");
         Environment targetEnv = lockEnvironment(target.environment().getId());
+        assertBaseVersion(targetEnv, request.baseVersion());
         if (source.project().getId().equals(target.project().getId()) && source.environment().getId().equals(target.environment().getId())) {
             throw ApiException.unprocessable("SAME_ENVIRONMENT", "Choose a different target environment");
         }
@@ -658,13 +672,14 @@ public class VariableCommandServiceImpl implements VariableCommandService {
 
     @Override
     @Transactional
-    public RollbackResult rollback(AuthPrincipal principal, Actor actor, UUID environmentId, long targetVersionNumber, String requestedMessage) {
+    public RollbackResult rollback(AuthPrincipal principal, Actor actor, UUID environmentId, long targetVersionNumber, String requestedMessage, Long baseVersion) {
         EnvironmentAccessInfo info = accessService.resolveEnvironment(principal, environmentId);
         requireWritable(info);
         if (info.archived()) {
             throw ApiException.unprocessable("PROJECT_ARCHIVED", "Restore the project before rolling back configuration");
         }
         Environment env = lockEnvironment(environmentId);
+        assertBaseVersion(env, baseVersion);
         EnvironmentVersion targetVersion = versionRepository.findByEnvironmentIdAndVersionNumber(environmentId, targetVersionNumber)
                 .orElseThrow(() -> ApiException.notFound("Version"));
         if (env.getVersion() == targetVersionNumber) {
@@ -954,9 +969,25 @@ public class VariableCommandServiceImpl implements VariableCommandService {
 
     // ---------------------------------------------------------------- helpers
 
+    private void assertBaseVersion(Environment env, Long baseVersion) {
+        if (baseVersion != null && env.getVersion() != baseVersion) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("serverVersion", env.getVersion());
+            details.put("baseVersion", baseVersion);
+            throw ApiException.conflict("VERSION_CONFLICT",
+                    "This environment changed on the server. Refresh and try again.", details);
+        }
+    }
+
     private Environment lockEnvironment(UUID environmentId) {
-        return environmentRepository.findByIdForUpdate(environmentId)
+        Environment env = environmentRepository.findByIdForUpdate(environmentId)
                 .orElseThrow(() -> ApiException.notFound("Environment"));
+        // Access checks load the environment earlier in this transaction, so the
+        // persistence context can hold a stale version. Refresh after acquiring
+        // the row lock so concurrent writers compute the next version from the
+        // latest committed value instead of colliding on environment_versions_number_uq.
+        entityManager.refresh(env);
+        return env;
     }
 
     private void requireWritable(EnvironmentAccessInfo info) {
@@ -1085,6 +1116,7 @@ public class VariableCommandServiceImpl implements VariableCommandService {
         UUID orgId = info.project().getOrganizationId();
         auditService.record(actor, orgId, info.project().getId(), env.getId(), auditAction, resourceType, resourceId, metadata);
         notificationService.notifyEnvironmentUpdated(info.project(), env, actor, version, message);
+        realtimeNotifier.environmentChanged(orgId, info.project().getId(), env.getId(), version, auditAction, actor);
         webhookService.enqueueEvent(orgId, WebhookEvents.ENVIRONMENT_UPDATED,
                 eventData(info, env, actor, message, summary, extraWebhookData));
     }

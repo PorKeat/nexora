@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexora.auth.entity.User;
 import com.nexora.auth.repository.UserRepository;
+import com.nexora.notifications.service.NotificationService;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,6 +37,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -103,6 +109,9 @@ class NexoraIntegrationTest {
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    NotificationService notificationService;
 
     private record UserSession(String sessionToken, String csrf, UUID userId, UUID orgId, String email, String name, String password) {
     }
@@ -1266,6 +1275,142 @@ class NexoraIntegrationTest {
         perform(second, post("/api/v1/auth/password"), Map.of("currentPassword", reset, "newPassword", changed), 204);
         bearerGet(token2, "/api/v1/cli/me", 401);
         assertNotNull(jdbc.queryForObject("select revoked_at from api_tokens where id = ?", Timestamp.class, token2Id));
+    }
+
+    @Test
+    void concurrentVariableUpdatesSerializeAndBaseVersionConflictsAreSafe() throws Exception {
+        UserSession owner = register("Concurrent Owner", uniqueEmail("concurrent"), "Concurrent Org " + COUNTER.get(), "Nexora!Concurrent2026");
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Concurrent Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID envId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        String base = "/api/v1/environments/" + envId;
+        JsonNode variable = json(perform(owner, post(base + "/variables"),
+                Map.of("key", "COLLAB_KEY", "value", "initial"), 201));
+        UUID variableId = UUID.fromString(variable.path("id").asText());
+        assertEquals(1, json(apiGet(owner, base, 200)).path("version").asLong());
+
+        // A stale baseVersion is rejected with clear conflict metadata and does not overwrite the value.
+        MvcResult stale = performRaw(owner, patch(base + "/variables/" + variableId),
+                Map.of("value", "stale-value", "baseVersion", 0), 409);
+        assertEquals("VERSION_CONFLICT", errorCode(stale));
+        assertEquals(1, json(stale).path("error").path("details").path("serverVersion").asLong());
+        assertEquals("initial", json(apiGet(owner, base + "/variables?search=COLLAB_KEY", 200)).path("items").get(0).path("value").asText());
+
+        // Two concurrent UI-style updates with the same baseVersion: one wins, one gets VERSION_CONFLICT (not a duplicate-version error).
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            java.util.concurrent.Callable<MvcResult> taskOne = () -> {
+                ready.countDown();
+                go.await();
+                return patchAs(owner, base + "/variables/" + variableId, Map.of("value", "ui-one", "baseVersion", 1));
+            };
+            java.util.concurrent.Callable<MvcResult> taskTwo = () -> {
+                ready.countDown();
+                go.await();
+                return patchAs(owner, base + "/variables/" + variableId, Map.of("value", "ui-two", "baseVersion", 1));
+            };
+            Future<MvcResult> first = pool.submit(taskOne);
+            Future<MvcResult> second = pool.submit(taskTwo);
+            ready.await();
+            go.countDown();
+            int firstStatus = first.get().getResponse().getStatus();
+            int secondStatus = second.get().getResponse().getStatus();
+            assertEquals(1, List.of(firstStatus, secondStatus).stream().filter(status -> status == 200).count(),
+                    "exactly one concurrent UI update should win");
+            MvcResult conflictResult = firstStatus == 409 ? first.get() : second.get();
+            assertEquals(409, conflictResult.getResponse().getStatus());
+            assertEquals("VERSION_CONFLICT", errorCode(conflictResult));
+            assertEquals(2, json(conflictResult).path("error").path("details").path("serverVersion").asLong());
+            assertEquals(2, json(apiGet(owner, base, 200)).path("version").asLong());
+
+            // Two concurrent legacy/API updates without baseVersion serialize cleanly: both succeed, versions increment twice.
+            JsonNode current = json(apiGet(owner, base + "/variables?search=COLLAB_KEY", 200)).path("items").get(0);
+            String currentValue = current.path("value").asText();
+            CountDownLatch ready2 = new CountDownLatch(2);
+            CountDownLatch go2 = new CountDownLatch(1);
+            java.util.concurrent.Callable<MvcResult> bareOne = () -> {
+                ready2.countDown();
+                go2.await();
+                return patchAs(owner, base + "/variables/" + variableId, Map.of("value", currentValue + "-a"));
+            };
+            java.util.concurrent.Callable<MvcResult> bareTwo = () -> {
+                ready2.countDown();
+                go2.await();
+                return patchAs(owner, base + "/variables/" + variableId, Map.of("value", currentValue + "-b"));
+            };
+            Future<MvcResult> third = pool.submit(bareOne);
+            Future<MvcResult> fourth = pool.submit(bareTwo);
+            ready2.await();
+            go2.countDown();
+            assertEquals(200, third.get().getResponse().getStatus());
+            assertEquals(200, fourth.get().getResponse().getStatus());
+            assertEquals(4, json(apiGet(owner, base, 200)).path("version").asLong());
+            assertEquals(4, json(apiGet(owner, base + "/versions?page=0&size=20", 200)).path("total").asLong());
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Secret rotate and delete also enforce baseVersion when provided.
+        JsonNode secret = json(perform(owner, post(base + "/variables"),
+                Map.of("key", "SECRET_KEY", "value", "secret-one", "isSecret", true), 201));
+        UUID secretId = UUID.fromString(secret.path("id").asText());
+        assertEquals(5, json(apiGet(owner, base, 200)).path("version").asLong());
+        assertEquals("VERSION_CONFLICT", errorCode(performRaw(owner, post(base + "/variables/" + secretId + "/rotate"),
+                Map.of("value", "secret-two", "baseVersion", 4), 409)));
+        perform(owner, post(base + "/variables/" + secretId + "/rotate"), Map.of("value", "secret-two", "baseVersion", 5), 200);
+        assertEquals("VERSION_CONFLICT", errorCode(performRaw(owner, delete(base + "/variables/" + secretId + "?baseVersion=5"), null, 409)));
+        perform(owner, delete(base + "/variables/" + secretId + "?baseVersion=6"), null, 204);
+    }
+
+    private MvcResult patchAs(UserSession session, String url, Object body) throws Exception {
+        return mvc.perform(patch(url)
+                .cookie(sessionCookie(session), csrfCookie(session))
+                .header("X-CSRF-Token", session.csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json(body))).andReturn();
+    }
+
+    @Test
+    void realtimeSseStreamsEnvironmentAndNotificationEventsWithoutSecrets() throws Exception {
+        UserSession owner = register("Realtime Owner", uniqueEmail("realtime"), "Realtime Org " + COUNTER.get(), "Nexora!Realtime2026");
+        MvcResult stream = mvc.perform(get("/api/v1/events")
+                        .cookie(sessionCookie(owner), csrfCookie(owner))
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.request().asyncStarted())
+                .andReturn();
+        JsonNode project = json(perform(owner, post("/api/v1/organizations/" + owner.orgId() + "/projects"),
+                Map.of("name", "Realtime Project"), 201));
+        UUID projectId = UUID.fromString(project.path("id").asText());
+        UUID envId = createEnvironment(owner, projectId, "Development", "DEVELOPMENT", "OPEN", "DEVELOPERS");
+        String secretValue = "realtime-secret-should-never-stream";
+        perform(owner, post("/api/v1/environments/" + envId + "/variables"),
+                Map.of("key", "LIVE_SECRET", "value", secretValue, "isSecret", true), 201);
+        notificationService.notifyUser(owner.userId(), owner.orgId(), projectId, envId,
+                "TEST_NOTIFICATION", "Realtime notice", "Body without secrets", "/app");
+        String content = stream.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(content.contains("environment.changed"), content);
+        assertTrue(content.contains("VARIABLE_CREATED"), content);
+        assertTrue(content.contains(envId.toString()), content);
+        assertTrue(content.contains("notification.created"), content);
+        assertFalse(content.contains(secretValue));
+
+        // Another backend replica publishes over PostgreSQL LISTEN/NOTIFY; this instance relays it to its local SSE clients.
+        String remoteEvent = objectMapper.writeValueAsString(com.nexora.realtime.RealtimeEvent.environmentChanged(
+                owner.orgId(), projectId, envId, 42L, "REMOTE_REPLICA_TEST", owner.userId(), "Remote Replica", Instant.now()));
+        String envelope = objectMapper.writeValueAsString(new com.nexora.realtime.RealtimeEventPublisher.PubSubEnvelope(
+                "other-replica", remoteEvent, List.of(owner.userId().toString())));
+        jdbc.execute("select pg_notify('nexora_realtime', '" + envelope.replace("'", "''") + "')");
+        String relayed = content;
+        for (int i = 0; i < 40 && !relayed.contains("REMOTE_REPLICA_TEST"); i++) {
+            Thread.sleep(100);
+            relayed = stream.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        }
+        assertTrue(relayed.contains("REMOTE_REPLICA_TEST"), relayed);
+        assertEquals(1, relayed.split("REMOTE_REPLICA_TEST", -1).length - 1, "own-replica notification is not duplicated");
     }
 
     // ------------------------------------------------------------------ helpers

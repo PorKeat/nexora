@@ -169,6 +169,7 @@ Recommended ingress controls:
 - Overwrite `X-Forwarded-For` with the client address at the ingress and set `NEXORA_TRUST_PROXY_HEADERS=true` on the frontend; never expose the frontend directly with that flag enabled.
 - Do not enable request/response body logging for `/api/v1/*` (bodies may contain secrets during create/rotate/push).
 - Restrict `/actuator/*` at the network layer; health probes can stay internal.
+- **Real-time SSE (`GET /api/v1/events`)** needs unbuffered streaming: the backend sets `X-Accel-Buffering: no`; configure Nginx `proxy_buffering off`/`proxy_read_timeout 3600s` (heartbeat every 20 s), or equivalent ingress idle timeout ≥ 75 s. Do not cache `/api/v1/events`. Cross-replica events use PostgreSQL `LISTEN/NOTIFY` on a dedicated connection (one pooled connection held per backend replica, so keep `NEXORA_DB_POOL_SIZE` ≥ 3; default 10); if a connection pooler sits between backend and PostgreSQL, use direct/session pooling for that connection (transaction pooling can break `LISTEN`).
 - Keep `/api/v1/*` on the same origin as the dashboard; if you split origins, configure `NEXORA_APP_URL`, `NEXORA_CORS_ORIGINS`, and cookie domains deliberately.
 
 ---

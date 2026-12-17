@@ -21,7 +21,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { apiFetch, ApiError, errorMessage } from "@/lib/api";
 import { cn, fromDateTimeLocal, toDateTimeLocal } from "@/lib/utils";
 import type { ValueType, VariableView } from "@/types/api";
 
@@ -84,6 +84,7 @@ export function VariableFormDialog({
   mode,
   environmentId,
   variable,
+  baseVersion,
   open,
   onOpenChange,
   canReveal = true,
@@ -91,6 +92,7 @@ export function VariableFormDialog({
   mode: "create" | "edit";
   environmentId: string;
   variable?: VariableView;
+  baseVersion?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   canReveal?: boolean;
@@ -168,6 +170,9 @@ export function VariableFormDialog({
           tags,
           message: values.message || undefined,
         };
+        if (baseVersion !== undefined) {
+          body.baseVersion = baseVersion;
+        }
         // For an existing secret, an empty field means "keep the current value".
         if (!(editingSecret && values.value === "")) {
           body.value = values.value;
@@ -192,6 +197,17 @@ export function VariableFormDialog({
       ]);
       onOpenChange(false);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["variables", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["versions", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["version-detail", environmentId] }),
+        ]);
+        onOpenChange(false);
+        return;
+      }
       toast.error(errorMessage(error));
     }
   }

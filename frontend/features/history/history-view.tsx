@@ -23,7 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/dialog";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { apiFetch, ApiError, errorMessage } from "@/lib/api";
 import { cn, formatDate, formatRelative, pluralize, titleCase } from "@/lib/utils";
 import type { RollbackResult, VersionDetail, VersionPage, VersionSummary } from "@/types/api";
 
@@ -100,6 +100,7 @@ export function VersionHistoryView() {
   const [page, setPage] = React.useState(0);
   const [selectedVersion, setSelectedVersion] = React.useState<number | null>(null);
   const [rollbackOpen, setRollbackOpen] = React.useState(false);
+  const [rollbackBaseVersion, setRollbackBaseVersion] = React.useState<number | undefined>(undefined);
   const [rollingBack, setRollingBack] = React.useState(false);
   const [compareOpen, setCompareOpen] = React.useState(false);
   const [compareFrom, setCompareFrom] = React.useState<number | undefined>(undefined);
@@ -149,7 +150,7 @@ export function VersionHistoryView() {
     try {
       const result = await apiFetch<RollbackResult>(`/environments/${env.id}/versions/${selectedVersion}/rollback`, {
         method: "POST",
-        body: { message: `Rolled back to version ${selectedVersion}` },
+        body: { message: `Rolled back to version ${selectedVersion}`, baseVersion: rollbackBaseVersion },
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["versions", env.id] }),
@@ -166,6 +167,18 @@ export function VersionHistoryView() {
       setSelectedVersion(result.version);
       toast.success(`Rolled back to v${result.rolledBackTo}. Created version v${result.version} (+${result.added} ~${result.updated} -${result.deleted}).`);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["versions", env.id] }),
+          queryClient.invalidateQueries({ queryKey: ["version-detail", env.id] }),
+          queryClient.invalidateQueries({ queryKey: ["variables", env.id] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", env.id] }),
+          queryClient.invalidateQueries({ queryKey: ["project"] }),
+        ]);
+        setRollbackOpen(false);
+        return;
+      }
       toast.error(errorMessage(error));
     } finally {
       setRollingBack(false);
@@ -308,7 +321,7 @@ export function VersionHistoryView() {
                     {selectedVersion === env?.version ? (
                       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" /> Current version</span>
                     ) : (
-                      <Button variant="outline" size="sm" disabled={!canRollback} onClick={() => setRollbackOpen(true)} title={!env?.canWrite ? "You need write access to restore versions" : undefined}>
+                      <Button variant="outline" size="sm" disabled={!canRollback} onClick={() => { setRollbackBaseVersion(env?.version); setRollbackOpen(true); }} title={!env?.canWrite ? "You need write access to restore versions" : undefined}>
                         <RotateCcw /> Roll back to v{detailQuery.data.version}
                       </Button>
                     )}

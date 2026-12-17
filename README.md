@@ -20,6 +20,7 @@ Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle
 - **Real secret protection** — AES-256-GCM envelope encryption with per-organization data keys (DEKs) wrapped by a configurable master key (KEK). The KEK can stay in a local env var/mounted file or in **HashiCorp Vault / OpenBao Transit**, and administrators can connect Vault directly from **Security → Vault connection** in the dashboard or use the default standalone mode. Secret plaintext is never stored in PostgreSQL. Masked by default; reveal is a separate, audited permission.
 - **Versioning and rollback** — every change creates an immutable snapshot + per-variable change records under a row lock. Roll back to any version as a new version; historical secret values stay masked in version views.
 - **Fast, conflict-safe sync** — `nexora list`, `status`/`check`, `pull`, `push`, `diff`, `merge`, `compare`, `env`, `run`. ETag/304 pulls skip unchanged data; pushes send a hash-only plan first, then upload only changed values. `merge` reconciles local `.env` with remote environments and resolves conflicts without deleting keys. Concurrent edits are rejected with `409 VERSION_CONFLICT` instead of overwriting. CLI/API tokens can list, sync, and compare while management endpoints remain session-only.
+- **Live collaboration** — server-sent events refresh open environments, version lists, and notification badges in real time (including across backend replicas via PostgreSQL LISTEN/NOTIFY). Stale UI edits send their opened environment version and get a clear conflict instead of silently overwriting newer changes.
 - **Team collaboration** — organizations, invitations, project memberships, org roles (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`), project roles (`ADMIN`, `DEVELOPER`, `VIEWER`), and per-environment access and reveal policies.
 - **Governance** — append-only audit log (auth, reveals, exports, sync pulls/pushes, changes, key rotations), in-app notifications, secret-reveal/export alerts, signed webhooks with SSRF guardrails.
 - **CI/CD ready** — scoped, expiring, revocable API tokens, `nexora run --env production -- <command>` injection without writing `.env`, documented GitHub Actions / GitLab / Jenkins / Docker / Kubernetes / Argo CD recipes.
@@ -311,7 +312,7 @@ Observed variance: an earlier concurrent-pull run showed p95 181 ms under DB row
 | [docs/ci-cd.md](docs/ci-cd.md) | GitHub Actions, GitLab CI/CD, Jenkins, Docker, Kubernetes, Argo CD recipes and hardening checklist |
 | [docs/performance.md](docs/performance.md) | Measured API/CLI/DB/memory results, concurrency run, interpretation, how to reproduce |
 | [docs/testing.md](docs/testing.md) | Automated suites, what each flow covers, security test map, browser verification, known gaps |
-| [docs/adr/](docs/adr/) | ADR 0001 modular monolith, 0002 built-in auth/sessions, 0003 envelope encryption, 0004 versioned sync, 0005 in-process notifications/webhooks |
+| [docs/adr/](docs/adr/) | ADR 0001 modular monolith, 0002 built-in auth/sessions, 0003 envelope encryption, 0004 versioned sync, 0005 in-process notifications/webhooks, 0006 real-time collaboration |
 
 ---
 

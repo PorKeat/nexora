@@ -94,14 +94,15 @@ export default function EnvironmentVariablesPage() {
   const [revealed, setRevealed] = React.useState<Record<string, RevealedValue>>({});
   const [revealBusyId, setRevealBusyId] = React.useState<string | null>(null);
 
-  const [formState, setFormState] = React.useState<{ open: boolean; mode: "create" | "edit"; variable?: VariableView }>({ open: false, mode: "create" });
-  const [rotating, setRotating] = React.useState<VariableView | null>(null);
+  const [formState, setFormState] = React.useState<{ open: boolean; mode: "create" | "edit"; variable?: VariableView; baseVersion?: number }>({ open: false, mode: "create" });
+  const [rotating, setRotating] = React.useState<{ variable: VariableView; baseVersion: number } | null>(null);
   const [historyVariable, setHistoryVariable] = React.useState<VariableView | null>(null);
   const [importOpen, setImportOpen] = React.useState(false);
+  const [importBaseVersion, setImportBaseVersion] = React.useState<number | undefined>(undefined);
   const [exportOpen, setExportOpen] = React.useState(false);
   const [accessOpen, setAccessOpen] = React.useState(false);
   const [copyOpen, setCopyOpen] = React.useState(false);
-  const [deleting, setDeleting] = React.useState<VariableView | null>(null);
+  const [deleting, setDeleting] = React.useState<{ variable: VariableView; baseVersion: number } | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
   const [deletingBusy, setDeletingBusy] = React.useState(false);
 
@@ -172,12 +173,17 @@ export default function EnvironmentVariablesPage() {
   const archived = env?.archived ?? false;
   const otherTargets = project.environments
     .filter((e) => e.id !== envId)
-    .map((e) => ({ id: e.id, name: e.name, canWrite: e.canWrite, secretCount: e.secretCount, canReveal: e.canReveal }));
+    .map((e) => ({ id: e.id, name: e.name, version: e.version, canWrite: e.canWrite, secretCount: e.secretCount, canReveal: e.canReveal }));
   const anyCopyTarget = otherTargets.some((t) => t.canWrite);
   const canCopy = !!env && anyCopyTarget && (env.canReveal || env.secretCount === 0) && !env.archived;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const someSelected = items.some((item) => selected.has(item.id));
   const emptyEnvironment = !!variablesQuery.data && variablesQuery.data.total === 0 && !hasActiveFilters;
+
+  function openImport() {
+    setImportBaseVersion(envQuery.data?.version);
+    setImportOpen(true);
+  }
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -254,9 +260,10 @@ export default function EnvironmentVariablesPage() {
   async function deleteOne() {
     if (!deleting) return;
     setDeletingBusy(true);
-    const target = deleting;
+    const target = deleting.variable;
+    const baseVersion = deleting.baseVersion;
     try {
-      await apiFetch<void>(`/environments/${envId}/variables/${target.id}`, { method: "DELETE" });
+      await apiFetch<void>(`/environments/${envId}/variables/${target.id}?baseVersion=${encodeURIComponent(String(baseVersion))}`, { method: "DELETE" });
       setRevealed((prev) => {
         const next = { ...prev };
         delete next[target.id];
@@ -271,6 +278,12 @@ export default function EnvironmentVariablesPage() {
       toast.success(`${target.key} deleted. A new version was recorded.`);
       setDeleting(null);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await invalidateAll();
+        setDeleting(null);
+        return;
+      }
       toast.error(errorMessage(error));
     } finally {
       setDeletingBusy(false);
@@ -404,7 +417,7 @@ export default function EnvironmentVariablesPage() {
             {canWrite ? (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })}><Plus /> Add variable</Button>
-                <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}><FileUp /> Import .env</Button>
+                <Button size="sm" variant="outline" onClick={() => openImport()}><FileUp /> Import .env</Button>
               </div>
             ) : null}
           </CardContent>
@@ -474,7 +487,7 @@ export default function EnvironmentVariablesPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} disabled={!canWrite} title={!canWrite ? "You need write access to import variables" : undefined}>
+              <Button variant="outline" size="sm" onClick={() => openImport()} disabled={!canWrite} title={!canWrite ? "You need write access to import variables" : undefined}>
                 <Upload /> Import
               </Button>
               <Button size="sm" onClick={() => setFormState({ open: true, mode: "create" })} disabled={!canWrite} title={!canWrite ? "You need write access to add variables" : undefined}>
@@ -626,13 +639,13 @@ export default function EnvironmentVariablesPage() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="w-[190px]">
-                                <DropdownMenuItem disabled={!canWrite} onSelect={() => setFormState({ open: true, mode: "edit", variable })} className="cursor-pointer">
+                                <DropdownMenuItem disabled={!canWrite} onSelect={() => setFormState({ open: true, mode: "edit", variable, baseVersion: env.version })} className="cursor-pointer">
                                   <Pencil /> Edit variable
                                 </DropdownMenuItem>
                                 {variable.isSecret ? (
                                   <DropdownMenuItem
                                     disabled={!canWrite || !env.canReveal}
-                                    onSelect={() => setRotating(variable)}
+                                    onSelect={() => setRotating({ variable, baseVersion: env.version })}
                                     className="cursor-pointer"
                                     title={!env.canReveal ? "Reveal access is required to rotate a secret" : undefined}
                                   >
@@ -657,7 +670,7 @@ export default function EnvironmentVariablesPage() {
                                   </DropdownMenuItem>
                                 ) : null}
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem destructive disabled={!canWrite} onSelect={() => setDeleting(variable)} className="cursor-pointer">
+                                <DropdownMenuItem destructive disabled={!canWrite} onSelect={() => setDeleting({ variable, baseVersion: env.version })} className="cursor-pointer">
                                   <Trash2 /> Delete variable
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
@@ -701,13 +714,25 @@ export default function EnvironmentVariablesPage() {
         mode={formState.mode}
         environmentId={envId}
         variable={formState.variable}
+        baseVersion={formState.baseVersion}
         open={formState.open}
         onOpenChange={(open) => setFormState((prev) => ({ ...prev, open }))}
         canReveal={env.canReveal}
       />
-      <RotateSecretDialog environmentId={envId} variable={rotating} onOpenChange={(open) => !open && setRotating(null)} />
+      <RotateSecretDialog
+        environmentId={envId}
+        variable={rotating?.variable ?? null}
+        baseVersion={rotating?.baseVersion}
+        onOpenChange={(open) => !open && setRotating(null)}
+      />
       <VariableHistoryDialog environmentId={envId} variable={historyVariable} onOpenChange={(open) => !open && setHistoryVariable(null)} />
-      <ImportVariablesDialog environmentId={envId} environmentName={env.name} open={importOpen} onOpenChange={setImportOpen} />
+      <ImportVariablesDialog
+        environmentId={envId}
+        environmentName={env.name}
+        baseVersion={importBaseVersion}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+      />
       <ExportVariablesDialog environmentId={envId} environmentName={env.name} canReveal={env.canReveal} open={exportOpen} onOpenChange={setExportOpen} />
       <EnvironmentAccessDialog environmentId={envId} open={accessOpen} onOpenChange={setAccessOpen} />
       <CopyVariablesDialog
@@ -720,9 +745,9 @@ export default function EnvironmentVariablesPage() {
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.key}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {deleting?.variable.key}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting?.isSecret ? "This permanently removes the encrypted secret and its value. " : "This permanently removes the variable. "}
+              {deleting?.variable.isSecret ? "This permanently removes the encrypted secret and its value. " : "This permanently removes the variable. "}
               A new version is created without it, so developers who already pulled the current version keep their local copy until they pull again.
             </AlertDialogDescription>
           </AlertDialogHeader>

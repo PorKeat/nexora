@@ -184,7 +184,16 @@ See [security.md](security.md) for the full trust model.
 
 - `environments.version` starts at 0 for an empty environment and increments on every applied configuration change.
 - Every change writes an `environment_versions` row, a full `environment_version_variables` snapshot, and per-key `variable_versions` change records, all in the same transaction as the variable mutations.
-- A single mutation uses `SELECT … FOR UPDATE` on the environment row to serialize concurrent writers and make `baseVersion` checks race-free.
+- A single mutation uses `SELECT … FOR UPDATE` on the environment row to serialize concurrent writers and make `baseVersion` checks race-free. The entity is refreshed after acquiring the lock because access checks load it earlier in the transaction; concurrent writers then compute distinct next versions.
+- UI-initiated mutations accept optional `baseVersion`; when stale, they return `409 VERSION_CONFLICT` with `serverVersion`/`baseVersion` details. CLI sync always sends `baseVersion`.
+
+### Real-time updates (SSE + PostgreSQL LISTEN/NOTIFY)
+
+- `GET /api/v1/events` returns `text/event-stream` (session-authenticated). `RealtimeEventPublisher` keeps per-user emitters, sends `: ping` every 20 s, expires idle streams after 30 minutes, and removes closed connections.
+- Variable/environment/access mutations call `RealtimeNotifier`, which resolves recipients (project members + organization owners/admins; or a single notification user) and emits **after commit** via transaction synchronization.
+- Event payloads are `{type, organizationId, projectId, environmentId, version?, action?, actorId?, actorName?, occurredAt}` for `environment.changed`, or `{type:"notification.created", occurredAt}`. No secret values, keys, or tokens are ever included.
+- Cross-replica delivery uses PostgreSQL `NOTIFY nexora_realtime` with an envelope `{origin, payload, userIds}`; each replica `LISTEN`s and relays only to its locally connected intended recipients, skipping its own origin. Large recipient sets are chunked under PostgreSQL's 8000-byte payload limit.
+- The dashboard `RealtimeListener` invalidates environment/variable/version/notification React Query caches on events, shows a de-duplicated toast when another user updates the active environment, and refetches on reconnect/focus. Events are ephemeral; missed events are recovered by invalidation/refetch rather than a durable event log.
 - `ETag: "env-{environmentId}-v{version}"`.
 
 ### Sync protocol

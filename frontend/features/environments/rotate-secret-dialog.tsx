@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { apiFetch, ApiError, errorMessage } from "@/lib/api";
 import { fromDateTimeLocal, toDateTimeLocal } from "@/lib/utils";
 import type { VariableView } from "@/types/api";
 
@@ -41,10 +41,12 @@ function randomSecret(): string {
 export function RotateSecretDialog({
   environmentId,
   variable,
+  baseVersion,
   onOpenChange,
 }: {
   environmentId: string;
   variable: VariableView | null;
+  baseVersion?: number;
   onOpenChange: (open: boolean) => void;
 }) {
   const open = !!variable;
@@ -68,6 +70,7 @@ export function RotateSecretDialog({
     if (!variable) return;
     const expiresIso = fromDateTimeLocal(values.expiresAt);
     const body: Record<string, unknown> = { value: values.value, message: values.message || undefined };
+    if (baseVersion !== undefined) body.baseVersion = baseVersion;
     if (expiresIso) body.expiresAt = expiresIso;
     else if (variable.expiresAt) body.clearExpiry = true;
     try {
@@ -85,6 +88,18 @@ export function RotateSecretDialog({
       toast.success(`${variable.key} rotated. A new version was recorded.`);
       onOpenChange(false);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["variables", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["versions", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["version-detail", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["variable-history", environmentId, variable.id] }),
+        ]);
+        onOpenChange(false);
+        return;
+      }
       toast.error(errorMessage(error));
     }
   }

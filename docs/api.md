@@ -123,7 +123,7 @@ Registration with an invite (`POST /auth/register` with `inviteToken`) verifies 
 | GET | `/environments/{envId}/access` | project admin | `EnvironmentAccessView` with explicit project members, effective env role/reveal, and explicit grants. |
 | PUT | `/environments/{envId}/access/{userId}` | project admin | `{accessLevel: VIEWER\|DEVELOPER, canRevealSecrets}`. Target must be an explicit non-admin project member; project VIEWERs cannot receive developer or reveal access; `canRevealSecrets=true` requires `revealPolicy=EXPLICIT` (422 `REVEAL_POLICY_NOT_EXPLICIT` otherwise); admins always have full access. |
 | DELETE | `/environments/{envId}/access/{userId}` | project admin | Remove explicit grant. |
-| POST | `/environments/{envId}/copy` | source read, target write (+ reveal in source if source has secrets, and in target if a copied key overwrites a target secret) | `{targetEnvironmentId, mode: merge\|replace, message?}` → `{version, added, updated, deleted, unchanged, message}`. Same organization required. Source and target may be in different projects. |
+| POST | `/environments/{envId}/copy` | source read, target write (+ reveal in source if source has secrets, and in target if a copied key overwrites a target secret) | `{targetEnvironmentId, mode: merge\|replace, message?, baseVersion?}` → `{version, added, updated, deleted, unchanged, message}`. Same organization required. Source and target may be in different projects. Optional `baseVersion` is the target environment version and rejects stale copies with `409 VERSION_CONFLICT`. |
 
 ### Effective access model
 
@@ -143,13 +143,13 @@ Variable keys must match `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Values ≤64 KiB. Max
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/variables?search=&secret=&type=&sort=key\|updatedAt\|createdAt\|valueType&order=asc\|desc&page=&size=` | env read | Paged list (size ≤200). Non-secret `value` included; secret `value` omitted. |
-| POST | `/variables` | env write | `{key, value, isSecret?, valueType?, description?, tags?, expiresAt?, message?}` → 201 `VariableView`. New secret classification defaults to a conservative name heuristic when omitted. Duplicate key → 409 `VARIABLE_EXISTS`. |
-| PATCH | `/variables/{varId}` | env write; env reveal for sensitive changes to an existing secret | Partial `{key?, value?, valueType?, isSecret?, description?, tags?, expiresAt?, clearExpiry?, message?}`. Secret value omitted = unchanged. For an existing secret, changing `key`, `value`, `valueType`, or `isSecret` requires reveal permission (`403 SECRET_REVEAL_FORBIDDEN`); metadata-only edits work without decrypting or rewriting the ciphertext. Renames re-encrypt because AAD binds the key name. Creates a new version only if something changed. Changing a secret's value sets `rotatedAt`. |
-| DELETE | `/variables/{varId}` | env write | Creates a version without the variable. |
+| POST | `/variables` | env write | `{key, value, isSecret?, valueType?, description?, tags?, expiresAt?, message?, baseVersion?}` → 201 `VariableView`. New secret classification defaults to a conservative name heuristic when omitted. Duplicate key → 409 `VARIABLE_EXISTS`. Optional `baseVersion` must match current environment version or returns `409 VERSION_CONFLICT`. |
+| PATCH | `/variables/{varId}` | env write; env reveal for sensitive changes to an existing secret | Partial `{key?, value?, valueType?, isSecret?, description?, tags?, expiresAt?, clearExpiry?, message?, baseVersion?}`. Optional `baseVersion` protects against stale edits (`409 VERSION_CONFLICT` + `details:{serverVersion, baseVersion}`). Secret value omitted = unchanged. For an existing secret, changing `key`, `value`, `valueType`, or `isSecret` requires reveal permission (`403 SECRET_REVEAL_FORBIDDEN`); metadata-only edits work without decrypting or rewriting the ciphertext. Renames re-encrypt because AAD binds the key name. Creates a new version only if something changed. Changing a secret's value sets `rotatedAt`. |
+| DELETE | `/variables/{varId}?baseVersion=` | env write | Optional `baseVersion` query parameter rejects stale deletes with `409 VERSION_CONFLICT`. Creates a version without the variable. |
 | POST | `/variables/{varId}/reveal` | env reveal | → 200 `{id,key,value,revealedAt}`. Audited (`SECRET_REVEALED`), notifies admins, emits `secret.revealed` webhook without the value. Non-secret → 400 `NOT_SECRET`. |
-| POST | `/variables/{varId}/rotate` | env write + reveal | `{value, expiresAt?, clearExpiry?, message?}`. Value must differ from current. Creates a version flagged `secretRotated` and audit `SECRET_ROTATED`. |
+| POST | `/variables/{varId}/rotate` | env write + reveal | `{value, expiresAt?, clearExpiry?, message?, baseVersion?}`. Value must differ from current. Optional `baseVersion` protects against stale rotation. Creates a version flagged `secretRotated` and audit `SECRET_ROTATED`. |
 | GET | `/variables/{varId}/history` | env read | Last 50 `variable_versions` entries for the variable, secret values masked, with version numbers. |
-| POST | `/variables/import` | env write; env reveal when overwriting an existing secret key | `{format: env\|json\|yaml, content, mode: merge\|replace, secretMode: auto\|all\|none, message?}` → `{version, added, updated, deleted, unchanged, total, message}`. Max 1 MiB. `.env` parser handles comments, `export`, single/double quotes, escapes (`\n \r \t \\ \" \$ \' \uXXXX`), multiline quoted values, BOM/CRLF. Duplicate keys → 422 `DUPLICATE_VARIABLE` with key list. Replace deletes keys absent from the import. Importing over an existing secret requires reveal permission (`SECRET_REVEAL_FORBIDDEN`); new keys may still be added with write access. |
+| POST | `/variables/import` | env write; env reveal when overwriting an existing secret key | `{format: env\|json\|yaml, content, mode: merge\|replace, secretMode: auto\|all\|none, message?, baseVersion?}` → `{version, added, updated, deleted, unchanged, total, message}`. Max 1 MiB. `.env` parser handles comments, `export`, single/double quotes, escapes (`\n \r \t \\ \" \$ \' \uXXXX`), multiline quoted values, BOM/CRLF. Duplicate keys → 422 `DUPLICATE_VARIABLE` with key list. Replace deletes keys absent from the import. Importing over an existing secret requires reveal permission (`SECRET_REVEAL_FORBIDDEN`); new keys may still be added with write access. Optional `baseVersion` rejects stale imports. |
 | GET | `/variables/export?format=env\|json\|yaml&includeSecrets=false` | env read; reveal for `includeSecrets=true` | File download (`Content-Disposition: attachment`). When `includeSecrets=false`, secret keys are exported with empty values. With `true`, decryption is audited (`CONFIG_EXPORTED`, `exportedSecrets`), admins notified, and `secret.revealed` webhook emitted. |
 
 ### Version history (`/api/v1/environments/{envId}`)
@@ -159,7 +159,7 @@ Variable keys must match `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Values ≤64 KiB. Max
 | GET | `/versions?page=&size=` | env read | Paged newest-first `{version, message, summary:{added,updated,deleted,rotated}, variableCount, createdBy, createdAt}`. |
 | GET | `/versions/compare?from={old}&to={new}` | env read | Compare two snapshots: `{from, to, summary:{total, same, changed, added, removed}, entries:[{key, status: SAME\|CHANGED\|ADDED\|REMOVED, changed, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, oldValueType?, newValueType?}]}`. Secret values are compared server-side and never returned (`null` with mask flags). |
 | GET | `/versions/{versionNumber}` | env read | `{version, message, summary, variableCount, createdBy, createdAt, changes:[{key, operation, changedFields, oldValue?, newValue?, oldMasked, newMasked, oldIsSecret, newIsSecret, secretRotated}]}`. Secret values are `null` with mask flags. |
-| POST | `/versions/{versionNumber}/rollback` | env write; env reveal if the target snapshot contains secrets | `{message?}` → `{version, rolledBackTo, added, updated, deleted, unchanged}`. Restores the complete snapshot as a **new** version; secret values are decrypted server-side, re-encrypted under the active DEK, and never returned. Rolling back to a snapshot containing secrets without reveal access returns `SECRET_REVEAL_FORBIDDEN`. |
+| POST | `/versions/{versionNumber}/rollback` | env write; env reveal if the target snapshot contains secrets | `{message?, baseVersion?}` → `{version, rolledBackTo, added, updated, deleted, unchanged}`. Optional `baseVersion` (current environment version) rejects stale rollbacks with `409 VERSION_CONFLICT`. Restores the complete snapshot as a **new** version; secret values are decrypted server-side, re-encrypted under the active DEK, and never returned. Rolling back to a snapshot containing secrets without reveal access returns `SECRET_REVEAL_FORBIDDEN`. |
 
 Every change increments `environments.version` under a `SELECT … FOR UPDATE` row lock and writes: `environment_versions` row, full `environment_version_variables` snapshot (ciphertext duplicated for secrets), per-key `variable_versions` records, audit event, in-app notifications, and webhook outbox rows — all in one transaction.
 
@@ -220,7 +220,27 @@ Webhook payload: `{id, event, createdAt, organizationId, data}` where `event` �
 
 ---
 
-## 10. Health and observability
+## 10. Real-time events (`/api/v1/events`)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/events` | session (cookie) | `text/event-stream`. Sends `:connected` on open, `:ping` every 20 seconds, and default `data:` JSON events. Connection expires after 30 minutes and EventSource reconnects automatically. API tokens are rejected by the existing CLI/sync-only token scope filter. |
+
+Environment events:
+
+```json
+{"type":"environment.changed","organizationId":"…","projectId":"…","environmentId":"…","version":3,"action":"VARIABLE_UPDATED","actorId":"…","actorName":"Alice","occurredAt":"2026-12-17T15:00:00Z"}
+```
+
+Notification events: `{"type":"notification.created","occurredAt":"…"}`.
+
+Actions currently emitted: `ENVIRONMENT_CREATED`, `ENVIRONMENT_UPDATED`, `ENVIRONMENT_DELETED`, `ENV_ACCESS_CHANGED`, `ENV_ACCESS_REMOVED`, `VARIABLE_CREATED`, `VARIABLE_UPDATED`, `VARIABLE_DELETED`, `SECRET_ROTATED`, `VARIABLES_IMPORTED`, `VARIABLES_COPIED`, `VERSION_ROLLED_BACK`, `SYNC_PUSH`.
+
+Recipients are project members plus organization owners/admins (or the single notification owner). Event payloads never include secret values, keys, ciphertext, or tokens. Events are emitted after commit; across replicas they are relayed through PostgreSQL `LISTEN/NOTIFY` without Redis. Events are best-effort and not persisted; clients invalidate/refetch on receive and again after reconnect.
+
+---
+
+## 11. Health and observability
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -228,7 +248,7 @@ Webhook payload: `{id, event, createdAt, organizationId, data}` where `event` �
 | GET | `/actuator/info` | public | Empty info. |
 | GET | `/actuator/prometheus` | disabled or public | Only when `NEXORA_METRICS_PUBLIC=true`; otherwise denied. Keep on an internal network. |
 
-## 11. Limits and defaults
+## 12. Limits and defaults
 
 | Limit | Default |
 |---|---|

@@ -14,6 +14,7 @@ import com.nexora.organization.model.OrgRole;
 import com.nexora.organization.repository.OrganizationMemberRepository;
 import com.nexora.projects.entity.Project;
 import com.nexora.projects.repository.ProjectMemberRepository;
+import com.nexora.realtime.RealtimeNotifier;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -35,15 +36,18 @@ public class NotificationServiceImpl implements NotificationService {
     private final ProjectMemberRepository projectMemberRepository;
     private final OrganizationMemberRepository organizationMemberRepository;
     private final AccessService accessService;
+    private final RealtimeNotifier realtimeNotifier;
 
     public NotificationServiceImpl(NotificationRepository repository,
                                    ProjectMemberRepository projectMemberRepository,
                                    OrganizationMemberRepository organizationMemberRepository,
-                                   AccessService accessService) {
+                                   AccessService accessService,
+                                   RealtimeNotifier realtimeNotifier) {
         this.repository = repository;
         this.projectMemberRepository = projectMemberRepository;
         this.organizationMemberRepository = organizationMemberRepository;
         this.accessService = accessService;
+        this.realtimeNotifier = realtimeNotifier;
     }
 
     @Override
@@ -169,6 +173,7 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setLink(link);
         notification.setCreatedAt(Instant.now());
         repository.save(notification);
+        realtimeNotifier.notificationCreated(userId);
     }
 
     private static String displayActor(Actor actor) {

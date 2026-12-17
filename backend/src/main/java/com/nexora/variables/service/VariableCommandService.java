@@ -31,7 +31,7 @@ public interface VariableCommandService {
     public VariableView updateVariable(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId,
                                        UpdateVariableRequest request);
 
-    public void deleteVariable(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId);
+    public void deleteVariable(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId, Long baseVersion);
 
     public VariableView rotateSecret(AuthPrincipal principal, Actor actor, UUID environmentId, UUID variableId,
                                      RotateVariableRequest request);
@@ -40,7 +40,7 @@ public interface VariableCommandService {
 
     public CopyResult copyVariables(AuthPrincipal principal, Actor actor, UUID sourceEnvironmentId, CopyVariablesRequest request);
 
-    public RollbackResult rollback(AuthPrincipal principal, Actor actor, UUID environmentId, long targetVersionNumber, String requestedMessage);
+    public RollbackResult rollback(AuthPrincipal principal, Actor actor, UUID environmentId, long targetVersionNumber, String requestedMessage, Long baseVersion);
 
     public SyncApplyOutcome applySyncChanges(AuthPrincipal principal, Actor actor, UUID environmentId, long baseVersion,
                                             String requestedMessage, List<SyncUpsert> upserts, List<String> deletes);

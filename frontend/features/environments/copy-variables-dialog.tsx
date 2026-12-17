@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { apiFetch, ApiError, errorMessage } from "@/lib/api";
 import type { CopyResult } from "@/types/api";
 
 export interface CopySource {
@@ -29,6 +29,7 @@ export interface CopySource {
 export interface CopyTarget {
   id: string;
   name: string;
+  version?: number;
   canWrite: boolean;
   secretCount: number;
   canReveal: boolean;
@@ -53,14 +54,19 @@ export function CopyVariablesDialog({
     [targets, source.id],
   );
   const [targetId, setTargetId] = React.useState("");
+  const [targetBaseVersion, setTargetBaseVersion] = React.useState<number | undefined>(undefined);
   const [mode, setMode] = React.useState<"merge" | "replace">("merge");
   const [message, setMessage] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const wasOpenRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (!open) return;
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || wasOpen) return;
     const preferred = fixedTargetId && eligibleTargets.some((t) => t.id === fixedTargetId) ? fixedTargetId : eligibleTargets[0]?.id ?? "";
     setTargetId(preferred);
+    setTargetBaseVersion(eligibleTargets.find((t) => t.id === preferred)?.version);
     setMode("merge");
     setMessage("");
   }, [open, fixedTargetId, eligibleTargets]);
@@ -77,7 +83,7 @@ export function CopyVariablesDialog({
     try {
       const result = await apiFetch<CopyResult>(`/environments/${source.id}/copy`, {
         method: "POST",
-        body: { targetEnvironmentId: target.id, mode, message: message.trim() || undefined },
+        body: { targetEnvironmentId: target.id, mode, message: message.trim() || undefined, baseVersion: targetBaseVersion },
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["variables", target.id] }),
@@ -98,6 +104,18 @@ export function CopyVariablesDialog({
       }
       onOpenChange(false);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["variables", target.id] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", target.id] }),
+          queryClient.invalidateQueries({ queryKey: ["versions", target.id] }),
+          queryClient.invalidateQueries({ queryKey: ["version-detail", target.id] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", source.id] }),
+        ]);
+        onOpenChange(false);
+        return;
+      }
       toast.error(errorMessage(error));
     } finally {
       setSubmitting(false);
@@ -143,7 +161,10 @@ export function CopyVariablesDialog({
               <Select
                 id="copy-target"
                 value={targetId}
-                onValueChange={setTargetId}
+                onValueChange={(value) => {
+                  setTargetId(value);
+                  setTargetBaseVersion(eligibleTargets.find((t) => t.id === value)?.version);
+                }}
                 options={eligibleTargets.map((t) => ({ value: t.id, label: t.name }))}
               />
             )}

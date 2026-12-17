@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Input, Textarea } from "@/components/ui/input";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { apiFetch, ApiError, errorMessage } from "@/lib/api";
 import { bytesLabel, cn } from "@/lib/utils";
 import type { ConfigFormat, ImportResult } from "@/types/api";
 
@@ -25,11 +25,13 @@ const MAX_BYTES = 1024 * 1024;
 export function ImportVariablesDialog({
   environmentId,
   environmentName,
+  baseVersion,
   open,
   onOpenChange,
 }: {
   environmentId: string;
   environmentName: string;
+  baseVersion?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -93,7 +95,7 @@ export function ImportVariablesDialog({
     try {
       const result = await apiFetch<ImportResult>(`/environments/${environmentId}/variables/import`, {
         method: "POST",
-        body: { format, content, mode, secretMode, message: message.trim() || undefined },
+        body: { format, content, mode, secretMode, message: message.trim() || undefined, baseVersion },
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["variables", environmentId] }),
@@ -112,6 +114,17 @@ export function ImportVariablesDialog({
       }
       onOpenChange(false);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        toast.error(errorMessage(error));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["variables", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["environment", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["versions", environmentId] }),
+          queryClient.invalidateQueries({ queryKey: ["version-detail", environmentId] }),
+        ]);
+        onOpenChange(false);
+        return;
+      }
       toast.error(errorMessage(error));
     } finally {
       setSubmitting(false);

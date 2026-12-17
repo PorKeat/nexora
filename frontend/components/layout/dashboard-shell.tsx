@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/logo";
+import { RealtimeListener } from "@/components/realtime-listener";
 import { CreateOrganizationDialog } from "@/features/organization/create-organization-dialog";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -285,6 +286,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <RealtimeListener />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"

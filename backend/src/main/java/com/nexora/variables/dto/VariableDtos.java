@@ -2,6 +2,7 @@ package com.nexora.variables.dto;
 
 import com.nexora.variables.model.ValueType;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -47,7 +48,8 @@ public final class VariableDtos {
             @Size(max = 500) String description,
             @Size(max = 10) List<@Size(max = 32) String> tags,
             Instant expiresAt,
-            @Size(max = 500) String message
+            @Size(max = 500) String message,
+            @Min(0) Long baseVersion
     ) {
     }
 
@@ -60,7 +62,8 @@ public final class VariableDtos {
             @Size(max = 10) List<@Size(max = 32) String> tags,
             Instant expiresAt,
             Boolean clearExpiry,
-            @Size(max = 500) String message
+            @Size(max = 500) String message,
+            @Min(0) Long baseVersion
     ) {
     }
 
@@ -68,7 +71,8 @@ public final class VariableDtos {
             @NotBlank String value,
             Instant expiresAt,
             Boolean clearExpiry,
-            @Size(max = 500) String message
+            @Size(max = 500) String message,
+            @Min(0) Long baseVersion
     ) {
     }
 
@@ -80,7 +84,8 @@ public final class VariableDtos {
             @NotBlank String content,
             String mode,
             String secretMode,
-            @Size(max = 500) String message
+            @Size(max = 500) String message,
+            @Min(0) Long baseVersion
     ) {
     }
 
@@ -90,7 +95,8 @@ public final class VariableDtos {
     public record CopyVariablesRequest(
             @NotNull UUID targetEnvironmentId,
             String mode,
-            @Size(max = 500) String message
+            @Size(max = 500) String message,
+            @Min(0) Long baseVersion
     ) {
     }
 
@@ -98,7 +104,7 @@ public final class VariableDtos {
                              int deleted, int unchanged, String message) {
     }
 
-    public record RollbackRequest(@Size(max = 500) String message) {
+    public record RollbackRequest(@Size(max = 500) String message, @Min(0) Long baseVersion) {
     }
 
     public record RollbackResult(long version, long rolledBackTo, int added, int updated, int deleted, int unchanged) {
