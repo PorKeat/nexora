@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Check, Plus, TriangleAlert } from "lucide-react";
+import { Check, Lock, Plus, ShieldCheck, Sparkles, TriangleAlert, Unlock, UserCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -22,14 +22,12 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { apiFetch, errorMessage } from "@/lib/api";
-import { titleCase } from "@/lib/utils";
-import type { EnvironmentDetail } from "@/types/api";
+import { cn, titleCase } from "@/lib/utils";
+import type { AccessMode, EnvironmentDetail, EnvironmentType, RevealPolicy } from "@/types/api";
 import {
-  accessModeDescription,
-  policySummary,
   policyWarning,
   recommendedPolicy,
-  revealPolicyDescription,
+  type EnvironmentPolicy,
 } from "@/features/environments/policy-presets";
 
 const schema = z.object({
@@ -44,6 +42,85 @@ type FormValues = z.infer<typeof schema>;
 
 const DEFAULT_TYPE = "CUSTOM" as const;
 const DEFAULT_POLICY = recommendedPolicy(DEFAULT_TYPE);
+
+const ACCESS_OPTIONS: Array<{
+  value: AccessMode;
+  title: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { value: "OPEN", title: "Open", description: "All project members can read. Developers can write.", icon: Unlock },
+  { value: "RESTRICTED", title: "Restricted", description: "Only admins and explicitly granted members have access.", icon: Lock },
+];
+
+const REVEAL_OPTIONS: Array<{
+  value: RevealPolicy;
+  title: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { value: "DEVELOPERS", title: "Developers & admins", description: "Environment developers and admins can reveal secrets.", icon: Users },
+  { value: "ADMINS", title: "Admins only", description: "Only organization and project admins can reveal secrets.", icon: ShieldCheck },
+  { value: "EXPLICIT", title: "Explicit grants", description: "Only members granted reveal access can reveal secrets.", icon: UserCheck },
+];
+
+function PolicyOption({
+  selected,
+  onSelect,
+  icon: Icon,
+  title,
+  description,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        "group flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        selected
+          ? "border-primary/50 bg-primary/[0.05] ring-1 ring-primary/15"
+          : "border-border/80 bg-background hover:border-border hover:bg-accent/30",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors",
+          selected
+            ? "border-primary/30 bg-primary/15 text-primary"
+            : "border-border bg-muted/40 text-muted-foreground group-hover:text-foreground",
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-2">
+          <span className="text-[12.5px] font-medium leading-tight text-foreground">{title}</span>
+          {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" /> : null}
+        </span>
+        <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">{description}</span>
+      </span>
+    </button>
+  );
+}
+
+function recommendationLabel(policy: EnvironmentPolicy): string {
+  const access = policy.accessMode === "RESTRICTED" ? "Restricted access" : "Open access";
+  const reveal =
+    policy.revealPolicy === "EXPLICIT"
+      ? "explicit reveal"
+      : policy.revealPolicy === "ADMINS"
+        ? "admin reveal"
+        : "developer reveal";
+  return `${access} + ${reveal}`;
+}
 
 export function CreateEnvironmentDialog({
   projectId,
@@ -95,13 +172,25 @@ export function CreateEnvironmentDialog({
   }
 
   function changeType(value: string) {
-    const nextType = value as FormValues["type"];
+    const nextType = value as EnvironmentType;
     setValue("type", nextType, { shouldDirty: true });
     if (!policyEdited) {
       const preset = recommendedPolicy(nextType);
       setValue("accessMode", preset.accessMode, { shouldDirty: true });
       setValue("revealPolicy", preset.revealPolicy, { shouldDirty: true });
     }
+  }
+
+  function chooseAccessMode(next: AccessMode) {
+    if (next === accessMode) return;
+    setValue("accessMode", next, { shouldDirty: true });
+    setPolicyEdited(true);
+  }
+
+  function chooseRevealPolicy(next: RevealPolicy) {
+    if (next === revealPolicy) return;
+    setValue("revealPolicy", next, { shouldDirty: true });
+    setPolicyEdited(true);
   }
 
   async function onSubmit(values: FormValues) {
@@ -133,13 +222,13 @@ export function CreateEnvironmentDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) resetDialog(); }}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent size="md">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>New environment</DialogTitle>
           <DialogDescription>Configure access, reveal policy, and metadata.</DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.95fr)]">
             <div className="space-y-1.5">
               <Label htmlFor="env-name">Name</Label>
               <Input id="env-name" placeholder="Environment name" autoFocus aria-invalid={!!errors.name} {...register("name")} />
@@ -165,66 +254,78 @@ export function CreateEnvironmentDialog({
                 onValueChange={changeType}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="env-access">Access mode</Label>
-              <Select
-                id="env-access"
-                options={[
-                  { value: "OPEN", label: "Open — all project members" },
-                  { value: "RESTRICTED", label: "Restricted — explicit grants" },
-                ]}
-                value={accessMode}
-                onValueChange={(value) => {
-                  setValue("accessMode", value as FormValues["accessMode"], { shouldDirty: true });
-                  setPolicyEdited(true);
-                }}
-              />
-              <p className="text-[11px] text-muted-foreground">{accessModeDescription(accessMode)}</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="env-reveal">Secret reveal policy</Label>
-              <Select
-                id="env-reveal"
-                options={[
-                  { value: "DEVELOPERS", label: "Developers & admins" },
-                  { value: "ADMINS", label: "Admins only" },
-                  { value: "EXPLICIT", label: "Explicit grants only" },
-                ]}
-                value={revealPolicy}
-                onValueChange={(value) => {
-                  setValue("revealPolicy", value as FormValues["revealPolicy"], { shouldDirty: true });
-                  setPolicyEdited(true);
-                }}
-              />
-              <p className="text-[11px] text-muted-foreground">{revealPolicyDescription(revealPolicy)}</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-muted-foreground">Recommended for {titleCase(currentType)}</Label>
-              <div className="flex h-9 items-center justify-between gap-2 rounded-md border border-dashed bg-muted/25 px-3 text-xs">
-                <span className="truncate">{policySummary(recommended)}</span>
-                {presetApplied ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-success">
-                    <Check className="h-3.5 w-3.5" /> Applied
-                  </span>
-                ) : (
-                  <button type="button" onClick={applyRecommended} className="shrink-0 text-[11px] font-medium text-primary hover:underline">
-                    Apply
-                  </button>
-                )}
+          </div>
+
+          <div className="space-y-4 rounded-lg border border-border/70 bg-muted/20 p-4">
+            <div className="space-y-2">
+              <Label>Access mode</Label>
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Access mode">
+                {ACCESS_OPTIONS.map((option) => (
+                  <PolicyOption
+                    key={option.value}
+                    selected={accessMode === option.value}
+                    onSelect={() => chooseAccessMode(option.value)}
+                    icon={option.icon}
+                    title={option.title}
+                    description={option.description}
+                  />
+                ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">Admins always have full access.</p>
             </div>
+
+            <div className="space-y-2">
+              <Label>Secret reveal policy</Label>
+              <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Secret reveal policy">
+                {REVEAL_OPTIONS.map((option) => (
+                  <PolicyOption
+                    key={option.value}
+                    selected={revealPolicy === option.value}
+                    onSelect={() => chooseRevealPolicy(option.value)}
+                    icon={option.icon}
+                    title={option.title}
+                    description={option.description}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-[11.5px]",
+                presetApplied ? "border-success/25 bg-success/[0.04]" : "border-border bg-background/60",
+              )}
+            >
+              <span className="flex items-center gap-2 text-muted-foreground">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>
+                  Recommended for {titleCase(currentType)}:{" "}
+                  <span className="font-medium text-foreground">{recommendationLabel(recommended)}</span>
+                </span>
+              </span>
+              {presetApplied ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-success">
+                  <Check className="h-3.5 w-3.5" /> Applied
+                </span>
+              ) : (
+                <Button type="button" variant="outline" size="sm" onClick={applyRecommended} className="h-7 px-2.5 text-[11.5px]">
+                  Apply
+                </Button>
+              )}
+            </div>
+
             {warning ? (
-              <p className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed sm:col-span-2">
+              <p className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed">
                 <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                 <span>{warning}</span>
               </p>
             ) : null}
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="env-description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Textarea id="env-description" rows={2} placeholder="What is this environment used for?" aria-invalid={!!errors.description} {...register("description")} />
-            </div>
           </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="env-description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Textarea id="env-description" rows={2} placeholder="What is this environment used for?" aria-invalid={!!errors.description} {...register("description")} />
+          </div>
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => { setOpen(false); resetDialog(); }}>Cancel</Button>
             <Button type="submit" loading={isSubmitting}><Plus /> Create environment</Button>
