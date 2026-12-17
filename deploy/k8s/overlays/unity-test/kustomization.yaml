@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - cnpg.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingressroute.yaml
+# Create `nexora-secrets` and `nexora-db-credentials` out-of-band before applying.
+# See secrets.example.yaml and docs/deployment.md; never commit populated values.

@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexora-frontend
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-frontend
+    app.kubernetes.io/part-of: unity-workspace
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nexora-frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nexora-frontend
+        app.kubernetes.io/part-of: unity-workspace
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: nexora/frontend:1.0.0-test-940b0b4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: BACKEND_URL
+              value: http://nexora-backend:8080
+            - name: NODE_ENV
+              value: production
+            - name: TRUST_PROXY_HEADERS
+              value: "true"
+          readinessProbe:
+            httpGet:
+              path: /login
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /login
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: next-cache
+              mountPath: /web/.next/cache
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: next-cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexora-frontend
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-frontend
+    app.kubernetes.io/part-of: unity-workspace
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: nexora-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

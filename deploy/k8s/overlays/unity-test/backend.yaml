@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexora-backend
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-backend
+    app.kubernetes.io/part-of: unity-workspace
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nexora-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nexora-backend
+        app.kubernetes.io/part-of: unity-workspace
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: nexora/backend:1.0.0-test-940b0b4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: nexora-config
+          env:
+            - name: NEXORA_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-db-credentials
+                  key: password
+            - name: NEXORA_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_MASTER_KEY
+            - name: NEXORA_STATE_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_STATE_SIGNING_KEY
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 30
+            periodSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: db-ca
+              mountPath: /etc/nexora/db
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: db-ca
+          secret:
+            secretName: nexora-postgres-ca
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexora-backend
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora-backend
+    app.kubernetes.io/part-of: unity-workspace
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: nexora-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

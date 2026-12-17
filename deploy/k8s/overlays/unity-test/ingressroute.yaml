@@ -1,0 +1,21 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: nexora
+  namespace: nexora
+  labels:
+    app.kubernetes.io/name: nexora
+    app.kubernetes.io/part-of: unity-workspace
+spec:
+  entryPoints:
+    - web
+    - websecure
+    - gateway-http
+    - gateway-https
+  routes:
+    - kind: Rule
+      match: Host(`nexora.unity-workspace.com`)
+      priority: 20
+      services:
+        - name: nexora-frontend
+          port: 80

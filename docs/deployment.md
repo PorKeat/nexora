@@ -297,6 +297,28 @@ Notes:
 
 ---
 
+## 5.1 Unity test cluster deployment (`api-gateway1/2/3`)
+
+A minimal test overlay lives at `deploy/k8s/overlays/unity-test/` for the existing 3-node Kubernetes cluster (`nexora` namespace, `nexora.unity-workspace.com`):
+
+- **PostgreSQL:** CloudNativePG `Cluster` `nexora-postgres`, 1 instance, PostgreSQL 17 image, 5 GiB `openebs-hostpath`, database/owner `nexora`, TLS `verify-full` using the CNPG CA (`nexora-postgres-ca`).
+- **App:** 1 backend + 1 frontend replica, ClusterIP services only; backend uses `NEXORA_KEY_PROVIDER=local` with `NEXORA_MASTER_KEY`/`NEXORA_STATE_SIGNING_KEY` stored in the `nexora-secrets` Secret. Vault is deferred until after testing.
+- **Ingress:** Traefik `IngressRoute` for `nexora.unity-workspace.com` → `nexora-frontend:80` using the same entryPoints as the other `*.unity-workspace.com` apps.
+- **Secrets:** created out-of-band (`nexora-db-credentials` with `username`/`password`, `nexora-secrets` with the two KEK values); see `overlay/secrets.example.yaml`. Never commit populated secrets; back them up separately from database backups.
+- **Images:** `nexora/backend:1.0.0-test-<sha>` and `nexora/frontend:1.0.0-test-<sha>`; in the test cluster they were imported into containerd on all three nodes with `ctr -n k8s.io images import` (Docker Hub pulls are intermittent there). For repeatable builds, build `linux/amd64` images and push to a registry or re-import pinned digests.
+
+```bash
+kubectl apply -f deploy/k8s/overlays/unity-test/namespace.yaml
+# create nexora-db-credentials and nexora-secrets out-of-band
+kubectl apply -k deploy/k8s/overlays/unity-test
+kubectl -n nexora rollout status cluster/nexora-postgres
+kubectl -n nexora rollout status deploy/nexora-backend deploy/nexora-frontend
+```
+
+**External upstream note:** Traefik serves the app over HTTP on any node's port 80 (and NodePort 30080) with `Host: nexora.unity-workspace.com`; Kubernetes service is `nexora-frontend.nexora.svc.cluster.local:80`. If Cloudflare/edge terminates TLS in front of the cluster, add `nexora.unity-workspace.com` to the same tunnel/origin rule used by the other `*.unity-workspace.com` apps pointing at that HTTP upstream. Without that rule the public hostname returns Cloudflare 525 even though the origin is healthy. For local verification you can temporarily map `10.1.18.4 nexora.unity-workspace.com` in `/etc/hosts` and accept Traefik's default certificate (test only), or configure a proper TLS Secret/TLSStore and `spec.tls` on the IngressRoute.
+
+---
+
 ## 6. Dockerfiles and image build details
 
 - `backend/Dockerfile`: multi-stage Gradle build on `eclipse-temurin:25-jdk` using the checked-in Gradle wrapper (`./gradlew bootJar`), runtime `eclipse-temurin:25-jre` with non-root `nexora` user, `JAVA_TOOL_OPTIONS` memory percentage and exit-on-OOM. `curl` is installed for container health checks.
