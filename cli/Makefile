@@ -10,6 +10,7 @@ PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 win
 
 ## build: build the CLI for the host platform into bin/nexora
 build:
+	@mkdir -p $(dir $(BIN))
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/nexora
 
 ## test: run all unit tests

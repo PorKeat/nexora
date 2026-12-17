@@ -19,6 +19,7 @@ with an optimistic, hash-first protocol:
 ## 1. Requirements and building
 
 - Go **1.24 or newer** (the module targets `go 1.24.0`).
+- Dashboard users can open **CLI** (`/app/cli`) for copyable install, login, token, and command snippets prefilled with the current dashboard URL.
 - No C compiler is needed: builds use `CGO_ENABLED=0` and produce static
   binaries for Linux, macOS, and Windows (amd64 / arm64).
 - Runtime dependencies are limited to `github.com/spf13/cobra` (command line)

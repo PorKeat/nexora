@@ -135,6 +135,8 @@ make build                      # bin/nexora (host platform)
 ./bin/nexora run --env staging -- npm run build
 ```
 
+The dashboard also has a **CLI** page (sidebar → CLI) with copyable install, sign-in, API-token, and common command snippets using your current Nexora URL.
+
 `nexora init` writes `.nexora.json` (non-secret metadata, safe to commit), protects `.env` via `.gitignore` inside a git work tree, pulls the environment only when no local `.env` exists, and never overwrites an existing `.env` unless explicitly forced. See [docs/cli.md](docs/cli.md) for the full command reference, sync protocol, conflict resolution, and exit codes.
 
 ### Local development without Docker Compose

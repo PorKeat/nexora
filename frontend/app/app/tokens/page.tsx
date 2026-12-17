@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, KeyRound, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, X } from "lucide-react";
+import { Clock, KeyRound, Plus, RefreshCw, ShieldCheck, Terminal, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -251,6 +252,9 @@ export default function TokensPage() {
         description="Scoped, revocable tokens for the CLI and CI. Shown once at creation."
         actions={
           <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/app/cli"><Terminal /> CLI setup</Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={query.isFetching ? "animate-spin" : ""} /> Refresh</Button>
             <Button size="sm" onClick={() => setCreateOpen(true)}><Plus /> Create token</Button>
           </>
