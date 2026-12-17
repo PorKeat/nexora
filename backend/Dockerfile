@@ -14,6 +14,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /home/nexora nexora
 WORKDIR /app
+RUN mkdir -p /data && chown nexora:nexora /data
 COPY --from=build /build/build/libs/nexora-backend-*.jar /app/app.jar
 USER nexora
 EXPOSE 8080

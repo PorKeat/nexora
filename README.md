@@ -17,7 +17,7 @@ Built as a focused three-language monorepo: **Java 25 / Spring Boot 4.2 / Gradle
 ## What it does
 
 - **Central environment variables** across Development, Staging, Production, Testing, or custom environments with descriptions, tags, value types, tags, and rotation reminders.
-- **Real secret protection** — AES-256-GCM envelope encryption with per-organization data keys (DEKs) wrapped by an external master key (KEK). The KEK can stay in a local env var/mounted file or in **HashiCorp Vault / OpenBao Transit** (pluggable `NEXORA_KEY_PROVIDER`). Secret plaintext is never stored in PostgreSQL. Masked by default; reveal is a separate, audited permission.
+- **Real secret protection** — AES-256-GCM envelope encryption with per-organization data keys (DEKs) wrapped by a configurable master key (KEK). The KEK can stay in a local env var/mounted file or in **HashiCorp Vault / OpenBao Transit**, and administrators can connect Vault directly from **Security → Vault connection** in the dashboard or use the default standalone mode. Secret plaintext is never stored in PostgreSQL. Masked by default; reveal is a separate, audited permission.
 - **Versioning and rollback** — every change creates an immutable snapshot + per-variable change records under a row lock. Roll back to any version as a new version; historical secret values stay masked in version views.
 - **Fast, conflict-safe sync** — `nexora list`, `status`/`check`, `pull`, `push`, `diff`, `merge`, `compare`, `env`, `run`. ETag/304 pulls skip unchanged data; pushes send a hash-only plan first, then upload only changed values. `merge` reconciles local `.env` with remote environments and resolves conflicts without deleting keys. Concurrent edits are rejected with `409 VERSION_CONFLICT` instead of overwriting. CLI/API tokens can list, sync, and compare while management endpoints remain session-only.
 - **Team collaboration** — organizations, invitations, project memberships, org roles (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`), project roles (`ADMIN`, `DEVELOPER`, `VIEWER`), and per-environment access and reveal policies.
@@ -102,23 +102,16 @@ Compose binds the backend and PostgreSQL ports to `127.0.0.1` so only the dashbo
 
 ### Vault Transit KEK (optional)
 
-To keep root key material out of Nexora, use HashiCorp Vault or OpenBao Transit (`NEXORA_KEY_PROVIDER=vault`). Nexora calls Transit `encrypt`/`decrypt` to wrap and unwrap each organization's DEKs and MFA secrets; AES-256-GCM data encryption is unchanged.
+To keep root key material out of Nexora, use HashiCorp Vault or OpenBao Transit. Nexora calls Transit `encrypt`/`decrypt` to wrap and unwrap each organization's DEKs and MFA secrets; AES-256-GCM data encryption is unchanged.
+
+**Easiest path — connect from the dashboard (no Vault env vars):** leave `NEXORA_KEY_PROVIDER=auto` (default) and `NEXORA_MASTER_KEY` empty, start the stack, create your account, then open **Security → Vault connection**, enter the Vault address/key name/token (and optional CA PEM), and click **Connect Vault**. Nexora validates the token and Transit key with a wrap/unwrap self-test, encrypts secrets with Vault immediately, and saves the connection on the persistent backend data volume (`/data`, mode 0600). The token is never returned by the API. `local` and `vault` env values are also supported; explicit env providers are read-only in the UI.
 
 ```bash
 # In Vault / OpenBao (example; use a least-privilege token policy, not root)
 vault secrets enable transit          # if not already enabled
 vault write -f transit/keys/nexora-kek
-openssl rand -base64 32               # NEXORA_STATE_SIGNING_KEY
-
-# In .env
-NEXORA_KEY_PROVIDER=vault
-NEXORA_VAULT_ADDR=https://vault.example.com:8200
-NEXORA_VAULT_TOKEN=...                # or NEXORA_VAULT_TOKEN_FILE
-NEXORA_VAULT_KEY_NAME=nexora-kek
-NEXORA_STATE_SIGNING_KEY=...          # 32 bytes base64; required with Vault
+openssl rand -base64 32               # NEXORA_STATE_SIGNING_KEY (only needed with env-managed vault)
 ```
-
-Existing local-wrapped DEKs remain readable while the legacy local `NEXORA_MASTER_KEY(S)` stays configured; run **Security → Re-wrap DEKs** for each organization, verify, then remove the local key.
 
 For local **Docker Compose** development, a persistent Vault service is included under the optional `vault` profile:
 
@@ -130,7 +123,7 @@ scripts/vault-local.sh unseal  # run after a Docker/Vault restart (sealed state)
 
 The helper stores the unseal key/root token and scoped token only in git-ignored `.vault-dev/` (0600) and never prints secrets. It uses HTTP on loopback and a long-lived token for local convenience only; production deployments must use a TLS-enabled external/managed Vault or OpenBao cluster.
 
-Full policy, TLS, migration, and rotation runbooks are in [docs/deployment.md](docs/deployment.md#42-vault-transit-kek-recommended-for-enterprise) and [docs/operations.md](docs/operations.md#522-vault--openbao-transit-kek-nexora_key_providervault).
+Existing local-wrapped DEKs remain readable while the legacy local `NEXORA_MASTER_KEY(S)` stays configured; after connecting Vault (from UI or env), run **Security → Re-wrap DEKs** for each organization, verify, then remove the local key. Full policy, TLS, migration, and rotation runbooks are in [docs/deployment.md](docs/deployment.md#42-vault-transit-kek-recommended-for-enterprise) and [docs/operations.md](docs/operations.md#522-vault--openbao-transit-kek-nexora_key_providervault).
 
 ### Google and GitHub sign-in (optional)
 
@@ -231,7 +224,7 @@ New projects start with no environments. Any project member can add environments
 
 ### Encryption and keys
 
-- **KEK (master key)**: 256-bit, provided through a pluggable `KeyProvider`. `local` (default) loads `NEXORA_MASTER_KEY(S)` / `*_FILE`; `vault` uses **HashiCorp Vault or OpenBao Transit** so raw KEK bytes never enter Nexora. Never in PostgreSQL, source control, logs, frontend, CLI, or API responses. Supports a versioned keyring for local rotation and Vault Transit key rotation/migration.
+- **KEK (master key)**: 256-bit, provided through a runtime `KeyProvider`. `auto` (default) can load a Vault connection saved from the Security UI (persisted in the backend data directory, never in PostgreSQL), otherwise uses Vault env vars, then a local env/file keyring, or starts in setup mode so a fresh deployment can be connected in the UI. Explicit `local` uses `NEXORA_MASTER_KEY(S)` / `*_FILE`; explicit `vault` uses **HashiCorp Vault or OpenBao Transit** so raw KEK bytes never enter Nexora. Never in PostgreSQL, source control, logs, frontend/CLI secrets, or API responses. Supports local rotation, Vault Transit key rotation, and migration.
 - **DEK**: 256-bit random per organization, stored only wrapped (`AES-256-GCM` locally, or Vault Transit decryptable ciphertext) in `data_encryption_keys`. Unwrapped DEKs are cached in memory for 10 minutes and zeroed on eviction.
 - **Secret encryption**: AES-256-GCM, random 96-bit nonce, AAD `nexora:v1:{orgId}:{purpose}:{logicalKey}` so ciphertext cannot be transplanted across tenants/names/purposes. MFA TOTP secrets use the KEK provider directly via an AAD-bound wrap because they are not org-scoped.
 - **DEK rotation** (`POST /organizations/{id}/security/rotate-dek` or Security page) creates a new active DEK and re-encrypts live secrets, historical snapshots, and webhook signing secrets in one transaction.

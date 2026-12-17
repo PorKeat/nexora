@@ -10,15 +10,19 @@ import com.nexora.common.web.RequestMeta.Actor;
 import com.nexora.integrations.entity.Webhook;
 import com.nexora.integrations.repository.WebhookRepository;
 import com.nexora.organization.entity.Organization;
+import com.nexora.organization.entity.OrganizationMember;
 import com.nexora.organization.model.OrgRole;
 import com.nexora.organization.repository.OrganizationRepository;
+import com.nexora.secrets.dto.SecurityDtos.ConnectVaultRequest;
 import com.nexora.secrets.dto.SecurityDtos.DekRotationResult;
 import com.nexora.secrets.dto.SecurityDtos.DekView;
 import com.nexora.secrets.dto.SecurityDtos.KekRewrapResult;
 import com.nexora.secrets.dto.SecurityDtos.SecurityOverview;
+import com.nexora.secrets.dto.SecurityDtos.VaultConnectionView;
 import com.nexora.secrets.entity.DataEncryptionKey;
 import com.nexora.secrets.model.DekRef;
 import com.nexora.secrets.model.EncryptedPayload;
+import com.nexora.secrets.provider.KeyProviderManager;
 import com.nexora.secrets.repository.DataEncryptionKeyRepository;
 import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.secrets.service.KeyManagementService;
@@ -55,6 +59,7 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
     private final WebhookRepository webhookRepository;
     private final KeyManagementService keyManagementService;
     private final EnvelopeCryptoService crypto;
+    private final KeyProviderManager keyProviderManager;
     private final UserRepository userRepository;
     private final AuditService auditService;
     private final Clock clock;
@@ -69,6 +74,7 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
                                     WebhookRepository webhookRepository,
                                     KeyManagementService keyManagementService,
                                     EnvelopeCryptoService crypto,
+                                    KeyProviderManager keyProviderManager,
                                     UserRepository userRepository,
                                     AuditService auditService,
                                     Clock clock) {
@@ -80,6 +86,7 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         this.webhookRepository = webhookRepository;
         this.keyManagementService = keyManagementService;
         this.crypto = crypto;
+        this.keyProviderManager = keyProviderManager;
         this.userRepository = userRepository;
         this.auditService = auditService;
         this.clock = clock;
@@ -88,16 +95,80 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
     @Override
     @Transactional(readOnly = true)
     public SecurityOverview overview(AuthPrincipal principal, UUID organizationId) {
-        accessService.requireOrgRole(principal, organizationId, OrgRole.ADMIN);
+        OrganizationMember member = accessService.requireOrgRole(principal, organizationId, OrgRole.ADMIN);
         Organization org = organizationRepository.findById(organizationId).orElseThrow(() -> ApiException.notFound("Organization"));
         List<DataEncryptionKey> keys = dekRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId);
         DekView active = keys.stream().filter(k -> DataEncryptionKey.ACTIVE.equals(k.getStatus())).findFirst().map(DekView::from).orElse(null);
         long liveSecrets = variableRepository.countSecretsByOrganization(organizationId);
         long snapshotSecrets = snapshotRepository.countSecretSnapshotsByOrganization(organizationId);
         long webhooks = webhookRepository.countByOrganizationId(organizationId);
-        return new SecurityOverview(organizationId, keyManagementService.keyProviderName(),
-                keyManagementService.activeKekId(), keyManagementService.availableKekIds(), active,
-                keys.stream().map(DekView::from).toList(), liveSecrets, snapshotSecrets, webhooks, org.getSessionDurationHours());
+
+        UUID configuredBy = keyProviderManager.configuredByUserId();
+        boolean ownershipAllowsUi = configuredBy != null
+                ? configuredBy.equals(principal.userId())
+                : organizationRepository.count() == 1;
+        boolean vaultEditable = keyProviderManager.isUiConfigurable()
+                && member.getRole() == OrgRole.OWNER
+                && ownershipAllowsUi;
+        KeyProviderManager.VaultConnectionInfo info = keyProviderManager.vaultConnectionInfo();
+        VaultConnectionView vaultConnection = info == null ? null : new VaultConnectionView(
+                info.address(), info.keyName(), info.transitMount(), info.namespace(),
+                info.tokenConfigured(), info.caConfigured());
+        return new SecurityOverview(organizationId, keyProviderManager.providerName(),
+                keyProviderManager.activeKeyId(), keyProviderManager.availableKeyIds(), active,
+                keys.stream().map(DekView::from).toList(), liveSecrets, snapshotSecrets, webhooks,
+                org.getSessionDurationHours(), keyProviderManager.mode(), keyProviderManager.source(),
+                vaultEditable, vaultConnection, keyProviderManager.lastError());
+    }
+
+    @Override
+    @Transactional
+    public SecurityOverview connectVault(AuthPrincipal principal, Actor actor, UUID organizationId,
+                                         ConnectVaultRequest request) {
+        accessService.requireOrgRole(principal, organizationId, OrgRole.OWNER);
+        if (!keyProviderManager.isUiConfigurable()) {
+            throw ApiException.forbidden("KEY_PROVIDER_ENV_MANAGED",
+                    "The key provider is managed by deployment environment variables");
+        }
+        UUID configuredBy = keyProviderManager.configuredByUserId();
+        if (configuredBy != null && !configuredBy.equals(principal.userId())) {
+            throw ApiException.forbidden("KEY_PROVIDER_ADMIN_REQUIRED",
+                    "Only the administrator who connected the key provider can change it");
+        }
+        if (configuredBy == null && organizationRepository.count() > 1) {
+            throw ApiException.conflict("KEY_PROVIDER_ENV_MANAGED",
+                    "Configure the key provider with deployment environment variables when multiple organizations exist");
+        }
+        try {
+            keyProviderManager.configureVault(request.address(), request.keyName(), request.transitMount(),
+                    request.namespace(), request.token(), request.caCertPem(), principal.userId());
+        } catch (RuntimeException e) {
+            String message = e.getMessage();
+            if (message == null || message.isBlank()) {
+                message = "Unable to connect to Vault Transit";
+            }
+            message = message.replaceAll("[\\r\\n]+", " ").trim();
+            if (message.length() > 300) {
+                message = message.substring(0, 300);
+            }
+            throw ApiException.badRequest("VAULT_CONNECTION_FAILED", message);
+        }
+        keyManagementService.evictAll();
+        KeyProviderManager.VaultConnectionInfo info = keyProviderManager.vaultConnectionInfo();
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("provider", "vault");
+        meta.put("source", KeyProviderManager.SOURCE_UI);
+        if (info != null) {
+            meta.put("keyName", info.keyName());
+            meta.put("transitMount", info.transitMount());
+            if (info.namespace() != null && !info.namespace().isBlank()) {
+                meta.put("namespace", info.namespace());
+            }
+            meta.put("caConfigured", info.caConfigured());
+        }
+        auditService.record(actor, organizationId, null, null, "KEY_PROVIDER_CONFIGURED",
+                "organization", organizationId, meta);
+        return overview(principal, organizationId);
     }
 
     /**
@@ -108,6 +179,9 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
     @Transactional
     public DekRotationResult rotateDek(AuthPrincipal principal, Actor actor, UUID organizationId) {
         accessService.requireOrgRole(principal, organizationId, OrgRole.ADMIN);
+        if (keyProviderManager.activeKeyId() == null) {
+            throw ApiException.conflict("KEY_PROVIDER_NOT_CONFIGURED", "Connect a key provider before rotating the data encryption key");
+        }
         Organization org = organizationRepository.findByIdForUpdate(organizationId)
                 .orElseThrow(() -> ApiException.notFound("Organization"));
         Instant now = clock.instant();
@@ -229,6 +303,9 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
     @Transactional
     public KekRewrapResult rewrapDeks(AuthPrincipal principal, Actor actor, UUID organizationId) {
         accessService.requireOrgRole(principal, organizationId, OrgRole.ADMIN);
+        if (keyProviderManager.activeKeyId() == null) {
+            throw ApiException.conflict("KEY_PROVIDER_NOT_CONFIGURED", "Connect a key provider before re-wrapping data encryption keys");
+        }
         organizationRepository.findByIdForUpdate(organizationId).orElseThrow(() -> ApiException.notFound("Organization"));
         Instant now = clock.instant();
         // Refresh provider metadata once per re-wrap pass so Vault Transit key

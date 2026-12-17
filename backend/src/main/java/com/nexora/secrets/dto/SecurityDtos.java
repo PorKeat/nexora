@@ -2,6 +2,9 @@ package com.nexora.secrets.dto;
 
 import com.nexora.secrets.entity.DataEncryptionKey;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +30,32 @@ public final class SecurityDtos {
             long liveSecrets,
             long snapshotSecrets,
             long webhooks,
-            int sessionDurationHours
+            int sessionDurationHours,
+            String keyProviderMode,
+            String keyProviderSource,
+            boolean vaultEditable,
+            VaultConnectionView vaultConnection,
+            String keyProviderError
+    ) {
+    }
+
+    public record VaultConnectionView(
+            String address,
+            String keyName,
+            String transitMount,
+            String namespace,
+            boolean tokenConfigured,
+            boolean caConfigured
+    ) {
+    }
+
+    public record ConnectVaultRequest(
+            @NotBlank @Size(max = 512) String address,
+            @Size(max = 57) String keyName,
+            @Size(max = 64) String transitMount,
+            @Size(max = 256) String namespace,
+            @Size(max = 4096) String token,
+            @Size(max = 32768) String caCertPem
     ) {
     }
 

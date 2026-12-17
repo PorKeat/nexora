@@ -47,7 +47,8 @@ services:
       NEXORA_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-nexora}
       NEXORA_DB_USER: ${POSTGRES_USER:-nexora}
       NEXORA_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      NEXORA_KEY_PROVIDER: ${NEXORA_KEY_PROVIDER:-local}
+      NEXORA_KEY_PROVIDER: ${NEXORA_KEY_PROVIDER:-auto}
+      NEXORA_DATA_DIR: /data
       # Local KEK (required for local provider; optional legacy KEK during Vault migration).
       NEXORA_MASTER_KEY: ${NEXORA_MASTER_KEY:-}
       NEXORA_MASTER_KEY_ID: ${NEXORA_MASTER_KEY_ID:-mk-1}
@@ -80,6 +81,8 @@ services:
       NEXORA_DB_SSLMODE: ${NEXORA_DB_SSLMODE:-prefer}
       SPRING_PROFILES_ACTIVE: prod
       SERVER_FORWARD_HEADERS_STRATEGY: native
+    volumes:
+      - nexora_backend_data:/data
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     healthcheck:
@@ -113,3 +116,4 @@ services:
 volumes:
   nexora_pgdata:
   nexora_vault_data:
+  nexora_backend_data:

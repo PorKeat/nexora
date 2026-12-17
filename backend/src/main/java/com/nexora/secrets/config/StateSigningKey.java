@@ -4,6 +4,11 @@ import com.nexora.common.config.AppProperties;
 import jakarta.annotation.PreDestroy;
 
 import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
@@ -34,17 +39,50 @@ public final class StateSigningKey {
             this.key = decoded;
             return;
         }
-        if (!isRemoteProvider(properties.getCrypto()) && masterKeyRing.activeKeyId() != null) {
+        String provider = normalizedProvider(properties.getCrypto());
+        if (provider.equals("auto")) {
+            if (masterKeyRing.activeKeyId() != null) {
+                this.key = masterKeyRing.requireKey(masterKeyRing.activeKeyId()).getEncoded();
+                return;
+            }
+            this.key = loadOrCreateAutoStateKey(properties);
+            return;
+        }
+        if (!isRemoteProvider(provider) && masterKeyRing.activeKeyId() != null) {
             this.key = masterKeyRing.requireKey(masterKeyRing.activeKeyId()).getEncoded();
             return;
         }
         throw new IllegalStateException("NEXORA_STATE_SIGNING_KEY is required when using a remote key provider");
     }
 
-    private static boolean isRemoteProvider(AppProperties.Crypto crypto) {
+    private static String normalizedProvider(AppProperties.Crypto crypto) {
         String provider = crypto.getProvider();
-        return provider != null && !provider.isBlank()
-                && !"local".equals(provider.trim().toLowerCase(Locale.ROOT));
+        return provider == null || provider.isBlank() ? "auto" : provider.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isRemoteProvider(String provider) {
+        return !provider.isBlank() && !"local".equals(provider) && !"auto".equals(provider);
+    }
+
+    private static byte[] loadOrCreateAutoStateKey(AppProperties properties) {
+        Path file = DataFiles.dataDir(properties).resolve("state-signing.key");
+        try {
+            if (!Files.isRegularFile(file)) {
+                byte[] generated = new byte[32];
+                new SecureRandom().nextBytes(generated);
+                DataFiles.writePrivate(file, Base64.getEncoder().encodeToString(generated));
+                Arrays.fill(generated, (byte) 0);
+            }
+            byte[] decoded = Base64.getDecoder().decode(Files.readString(file, StandardCharsets.UTF_8).trim());
+            if (decoded.length != 32) {
+                throw new IllegalStateException("Persisted OAuth state signing key is invalid");
+            }
+            return decoded;
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (IOException | IllegalArgumentException e) {
+            throw new IllegalStateException("Unable to load or generate OAuth state signing key in data directory");
+        }
     }
 
     public SecretKeySpec hmacKey() {

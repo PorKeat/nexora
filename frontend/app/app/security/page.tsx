@@ -21,6 +21,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/dialog";
 import { ErrorState, Skeleton, Spinner } from "@/components/ui/feedback";
+import { Input, Textarea } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AccessModeBadge, RevealPolicyBadge } from "@/components/domain";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { canManageOrg, useActiveOrg, useAuth } from "@/lib/auth";
@@ -35,8 +37,15 @@ export default function SecuritySettingsPage() {
   const [rotateOpen, setRotateOpen] = React.useState(false);
   const [rewrapOpen, setRewrapOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<"rotate" | "rewrap" | null>(null);
+  const [connectBusy, setConnectBusy] = React.useState(false);
   const [lastRotation, setLastRotation] = React.useState<DekRotationResult | null>(null);
   const [lastRewrap, setLastRewrap] = React.useState<KekRewrapResult | null>(null);
+  const [vaultAddress, setVaultAddress] = React.useState("");
+  const [vaultKeyName, setVaultKeyName] = React.useState("nexora-kek");
+  const [vaultTransitMount, setVaultTransitMount] = React.useState("transit");
+  const [vaultNamespace, setVaultNamespace] = React.useState("");
+  const [vaultToken, setVaultToken] = React.useState("");
+  const [vaultCaPem, setVaultCaPem] = React.useState("");
 
   const securityQuery = useQuery<SecurityOverview>({
     queryKey: ["security", activeOrg.id],
@@ -48,6 +57,18 @@ export default function SecuritySettingsPage() {
     queryFn: () => apiFetch<AccessOverview>(`/organizations/${activeOrg.id}/access`),
     enabled: isAdmin,
   });
+
+  const savedVaultAddress = securityQuery.data?.vaultConnection?.address;
+  const savedVaultKeyName = securityQuery.data?.vaultConnection?.keyName;
+  const savedVaultTransitMount = securityQuery.data?.vaultConnection?.transitMount;
+  const savedVaultNamespace = securityQuery.data?.vaultConnection?.namespace;
+  React.useEffect(() => {
+    if (savedVaultAddress === undefined) return;
+    setVaultAddress(savedVaultAddress);
+    setVaultKeyName(savedVaultKeyName || "nexora-kek");
+    setVaultTransitMount(savedVaultTransitMount || "transit");
+    setVaultNamespace(savedVaultNamespace ?? "");
+  }, [savedVaultAddress, savedVaultKeyName, savedVaultTransitMount, savedVaultNamespace]);
 
   if (!isAdmin) {
     return (
@@ -62,6 +83,9 @@ export default function SecuritySettingsPage() {
   const environments = (accessQuery.data?.projects ?? []).flatMap((p) => p.environments.map((env) => ({ ...env, projectName: p.projectName })));
   const restrictedCount = environments.filter((e) => e.accessMode === "RESTRICTED").length;
   const adminRevealCount = environments.filter((e) => e.revealPolicy === "ADMINS").length;
+  const providerReady = data?.keyProvider !== "unconfigured" && !data?.keyProviderError;
+  const providerLabel = data?.keyProvider === "vault" ? "Vault Transit" : data?.keyProvider === "local" ? "Env / file" : "Not configured";
+  const activeKeyLabel = data?.activeMasterKeyId ?? "active master key";
 
   async function rotateDek() {
     setBusy("rotate");
@@ -94,6 +118,44 @@ export default function SecuritySettingsPage() {
       toast.error(errorMessage(error));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function connectVault(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!vaultAddress.trim()) {
+      toast.error("Vault address is required");
+      return;
+    }
+    if (!data?.vaultConnection?.tokenConfigured && !vaultToken.trim()) {
+      toast.error("Vault token is required");
+      return;
+    }
+    setConnectBusy(true);
+    try {
+      const result = await apiFetch<SecurityOverview>(`/organizations/${activeOrg.id}/security/key-provider/vault`, {
+        method: "PUT",
+        body: {
+          address: vaultAddress.trim(),
+          keyName: vaultKeyName.trim() || "nexora-kek",
+          transitMount: vaultTransitMount.trim() || "transit",
+          namespace: vaultNamespace.trim(),
+          token: vaultToken.trim(),
+          caCertPem: vaultCaPem,
+        },
+      });
+      queryClient.setQueryData(["security", activeOrg.id], result);
+      setVaultToken("");
+      setVaultCaPem("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["security", activeOrg.id] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard", activeOrg.id] }),
+      ]);
+      toast.success("Vault Transit connected. Encryption is ready.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setConnectBusy(false);
     }
   }
 
@@ -160,33 +222,154 @@ export default function SecuritySettingsPage() {
             </CardContent>
           </Card>
 
+          {data.keyProviderError ? (
+            <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-4 py-3 text-xs">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <div>
+                <div className="font-medium text-destructive">Vault connection unavailable</div>
+                <p className="mt-0.5 text-muted-foreground">{data.keyProviderError}</p>
+              </div>
+            </div>
+          ) : null}
+
+          {data.vaultEditable ? (
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0 border-b">
+                <CardTitle className="flex items-center gap-2"><Lock className="h-4 w-4 text-primary" /> Vault connection</CardTitle>
+                <Badge variant={data.keyProvider === "vault" ? "success" : data.keyProviderError ? "danger" : "warning"}>
+                  {data.keyProvider === "vault" ? "Connected" : data.keyProviderError ? "Needs attention" : "Not configured"}
+                </Badge>
+              </CardHeader>
+              <CardContent className="space-y-4 p-4 sm:p-5">
+                <p className="text-xs text-muted-foreground">
+                  Connect HashiCorp Vault or OpenBao Transit as the root key provider. Nexora validates the token and Transit key before saving. The token is stored on the backend data volume and never returned by the API.
+                </p>
+                <form className="space-y-4" onSubmit={connectVault} noValidate>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="vault-address">Vault address</Label>
+                      <Input
+                        id="vault-address"
+                        value={vaultAddress}
+                        onChange={(event) => setVaultAddress(event.target.value)}
+                        placeholder="https://vault.example.com:8200"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vault-key-name">Transit key name</Label>
+                      <Input
+                        id="vault-key-name"
+                        value={vaultKeyName}
+                        onChange={(event) => setVaultKeyName(event.target.value)}
+                        placeholder="nexora-kek"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vault-mount">Transit mount</Label>
+                      <Input
+                        id="vault-mount"
+                        value={vaultTransitMount}
+                        onChange={(event) => setVaultTransitMount(event.target.value)}
+                        placeholder="transit"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vault-namespace">Namespace <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                      <Input
+                        id="vault-namespace"
+                        value={vaultNamespace}
+                        onChange={(event) => setVaultNamespace(event.target.value)}
+                        placeholder="Vault Enterprise namespace"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vault-token">Vault token</Label>
+                      <Input
+                        id="vault-token"
+                        type="password"
+                        value={vaultToken}
+                        onChange={(event) => setVaultToken(event.target.value)}
+                        placeholder={data.vaultConnection?.tokenConfigured ? "Leave blank to keep the saved token" : "Scoped Vault token"}
+                        autoComplete="new-password"
+                        spellCheck={false}
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        Needs <code className="font-mono">read</code> on <code className="font-mono">transit/keys/&lt;name&gt;</code> and <code className="font-mono">update</code> on encrypt/decrypt.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="vault-ca">CA certificate <span className="font-normal text-muted-foreground">(optional PEM)</span></Label>
+                      <Textarea
+                        id="vault-ca"
+                        value={vaultCaPem}
+                        onChange={(event) => setVaultCaPem(event.target.value)}
+                        rows={3}
+                        placeholder={data.vaultConnection?.caConfigured ? "Leave blank to keep the saved CA certificate" : "-----BEGIN CERTIFICATE-----"}
+                        className="font-mono text-xs"
+                        spellCheck={false}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                    <p className="text-[11px] text-muted-foreground">
+                      {data.keyProvider === "vault"
+                        ? "Updating the connection keeps existing DEKs readable. Run Re-wrap DEKs if you change the key name or key version."
+                        : "After connecting, create projects and environments normally. The first DEK is generated automatically."}
+                    </p>
+                    <Button type="submit" size="sm" loading={connectBusy} disabled={connectBusy}>
+                      <KeyRound /> {data.keyProvider === "vault" ? "Save connection" : "Connect Vault"}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0 border-b">
                 <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Master key (KEK)</CardTitle>
-                <Badge variant={data.keyProvider === "vault" ? "success" : "orange"}>
-                  {data.keyProvider === "vault" ? "Vault Transit" : "Env / file"}
+                <Badge variant={data.keyProvider === "vault" ? "success" : data.keyProvider === "local" ? "orange" : "warning"}>
+                  {providerLabel}
                 </Badge>
               </CardHeader>
               <CardContent className="space-y-4 p-4 sm:p-5">
                 <div className="rounded-lg border bg-muted/30 p-3.5">
                   <div className="text-[11px] text-muted-foreground">Active key id</div>
-                  <div className="mt-1 font-mono text-sm font-semibold">{data.activeMasterKeyId}</div>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {data.availableMasterKeyIds.map((id) => (
-                      <Badge key={id} variant={id === data.activeMasterKeyId ? "orange" : "outline"} className="font-mono">
-                        {id}{id === data.activeMasterKeyId ? " · active" : ""}
-                      </Badge>
-                    ))}
-                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold">{data.activeMasterKeyId ?? "—"}</div>
+                  {data.vaultConnection ? (
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                      <span>Vault <code className="font-mono">{data.vaultConnection.address}</code></span>
+                      <span>Key <code className="font-mono">{data.vaultConnection.keyName}</code></span>
+                    </div>
+                  ) : null}
+                  {data.availableMasterKeyIds.length > 0 ? (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {data.availableMasterKeyIds.map((id) => (
+                        <Badge key={id} variant={id === data.activeMasterKeyId ? "orange" : "outline"} className="font-mono">
+                          {id}{id === data.activeMasterKeyId ? " · active" : ""}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
                   <p className="text-[11px] text-muted-foreground">
                     {data.keyProvider === "vault"
                       ? "Wrapped inside Vault Transit. Re-wrap after migrating keys, rotating the Transit key, or changing the key name."
-                      : <>Rotate via <code className="font-mono">NEXORA_MASTER_KEYS</code>, restart, then re-wrap.</>}
+                      : data.keyProvider === "local"
+                        ? <>Rotate via <code className="font-mono">NEXORA_MASTER_KEYS</code>, restart, then re-wrap.</>
+                        : "Connect Vault above to enable secret encryption."}
                   </p>
-                  <Button variant="outline" size="sm" onClick={() => setRewrapOpen(true)}><KeyRound /> Re-wrap DEKs</Button>
+                  <Button variant="outline" size="sm" onClick={() => setRewrapOpen(true)} disabled={!providerReady}><KeyRound /> Re-wrap DEKs</Button>
                 </div>
               </CardContent>
             </Card>
@@ -227,7 +410,7 @@ export default function SecuritySettingsPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
                   <p className="text-[11px] text-muted-foreground">Rotation re-encrypts every secret atomically.</p>
-                  <Button variant="outline" size="sm" onClick={() => setRotateOpen(true)} disabled={busy !== null}><RotateCw /> Rotate DEK</Button>
+                  <Button variant="outline" size="sm" onClick={() => setRotateOpen(true)} disabled={busy !== null || !providerReady}><RotateCw /> Rotate DEK</Button>
                 </div>
               </CardContent>
             </Card>
@@ -301,7 +484,7 @@ export default function SecuritySettingsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Rotate data encryption key?</AlertDialogTitle>
             <AlertDialogDescription>
-              A new 256-bit DEK is wrapped under master key <code className="font-mono">{data?.activeMasterKeyId}</code> and becomes active. Every live secret in your organization is decrypted in memory and re-encrypted with a new nonce, and every historical secret snapshot is re-encrypted with the new key — all inside one database transaction on a locked organization row. If any step fails, the rotation rolls back.
+              A new 256-bit DEK is wrapped under master key <code className="font-mono">{activeKeyLabel}</code> and becomes active. Every live secret in your organization is decrypted in memory and re-encrypted with a new nonce, and every historical secret snapshot is re-encrypted with the new key — all inside one database transaction on a locked organization row. If any step fails, the rotation rolls back.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed">
@@ -320,9 +503,9 @@ export default function SecuritySettingsPage() {
       <AlertDialog open={rewrapOpen} onOpenChange={setRewrapOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Re-wrap DEKs under {data?.activeMasterKeyId}?</AlertDialogTitle>
+            <AlertDialogTitle>Re-wrap DEKs under {activeKeyLabel}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Each data encryption key currently wrapped by an older or different master key is unwrapped and re-wrapped under the active master key <code className="font-mono">{data?.activeMasterKeyId}</code>. Secret ciphertext is not modified. DEKs already wrapped under the active key are left untouched.
+              Each data encryption key currently wrapped by an older or different master key is unwrapped and re-wrapped under the active master key <code className="font-mono">{activeKeyLabel}</code>. Secret ciphertext is not modified. DEKs already wrapped under the active key are left untouched.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

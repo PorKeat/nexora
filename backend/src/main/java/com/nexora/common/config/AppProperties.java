@@ -59,7 +59,7 @@ public class AppProperties {
     @Getter
     @Setter
     public static class Crypto {
-        private String provider = "local";
+        private String provider = "auto";
         private String masterKey = "";
         private String masterKeyId = "mk-1";
         private String masterKeyFile = "";
@@ -67,6 +67,7 @@ public class AppProperties {
         private String activeMasterKeyId = "";
         private String masterKeysFile = "";
         private String stateSigningKey = "";
+        private String dataDir = "./data";
         private Vault vault = new Vault();
         private long dekCacheTtlMinutes = 10;
 

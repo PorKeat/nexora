@@ -263,6 +263,10 @@ class VaultProviderIntegrationTest {
         assertEquals("vault", overview.path("keyProvider").asText());
         assertEquals("vault:nexora-kek", overview.path("activeMasterKeyId").asText());
         assertEquals("vault:nexora-kek", overview.path("activeDek").path("kekKeyId").asText());
+        assertEquals("env-vault", overview.path("keyProviderSource").asText());
+        assertFalse(overview.path("vaultEditable").asBoolean());
+        assertEquals("nexora-kek", overview.path("vaultConnection").path("keyName").asText());
+        assertTrue(overview.path("vaultConnection").path("tokenConfigured").asBoolean());
         assertEquals(1, overview.path("liveSecrets").asLong());
         assertFalse(overview.toString().contains("vault-secret-value-1"));
         assertFalse(overview.toString().contains("vault-integration-token"));

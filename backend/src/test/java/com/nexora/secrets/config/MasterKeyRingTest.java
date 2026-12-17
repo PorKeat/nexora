@@ -40,6 +40,7 @@ class MasterKeyRingTest {
     @Test
     void failsFastOnMissingOrInvalidKeyMaterial() {
         AppProperties missing = new AppProperties();
+        missing.getCrypto().setProvider("local");
         assertThrows(IllegalStateException.class, () -> new MasterKeyRing(missing));
 
         AppProperties shortKey = new AppProperties();

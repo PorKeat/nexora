@@ -549,10 +549,19 @@ export interface DekView {
   retiredAt?: string;
 }
 
+export interface VaultConnectionView {
+  address: string;
+  keyName: string;
+  transitMount: string;
+  namespace?: string | null;
+  tokenConfigured: boolean;
+  caConfigured: boolean;
+}
+
 export interface SecurityOverview {
   organizationId: string;
   keyProvider: string;
-  activeMasterKeyId: string;
+  activeMasterKeyId: string | null;
   availableMasterKeyIds: string[];
   activeDek?: DekView;
   deks: DekView[];
@@ -560,6 +569,11 @@ export interface SecurityOverview {
   snapshotSecrets: number;
   webhooks: number;
   sessionDurationHours: number;
+  keyProviderMode: string;
+  keyProviderSource: string;
+  vaultEditable: boolean;
+  vaultConnection?: VaultConnectionView | null;
+  keyProviderError?: string | null;
 }
 
 export interface DekRotationResult {

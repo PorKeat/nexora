@@ -17,6 +17,9 @@ backend/.gradle/
 *.pem
 *.key
 .vault-dev/
+# backend runtime data (auto-mode config, generated state key)
+backend/data/
+data/
 
 # IDE / OS
 .DS_Store

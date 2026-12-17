@@ -85,9 +85,10 @@ age -r age1... -o nexora-$(date -u +%Y%m%dT%H%M%SZ).dump.age nexora-*.dump
 - Back up **every key id present in the keyring**, including retired ids still referenced by `data_encryption_keys.kek_key_id`, `users.mfa_kek_id`, and `users.mfa_pending_kek_id`.
 - The KEK backup must never share credentials/location with PostgreSQL backups.
 
-**Vault / OpenBao provider (`NEXORA_KEY_PROVIDER=vault`)**
+**Vault / OpenBao provider (`NEXORA_KEY_PROVIDER=vault` or UI-managed `auto`)**
 
 - Nexora stores no raw KEK. Back up **Vault/OpenBao itself** separately from PostgreSQL: snapshots/integrated storage backups **plus** unseal key shares or recovery keys (or the auto-unseal KMS/HSM key material). A Vault backup without unseal/recovery capability cannot be restored.
+- When connected from the Security UI (`NEXORA_KEY_PROVIDER=auto`), the Vault token (and optional CA PEM) lives in the backend data directory (`/data` in Compose: `key-provider.json`, `state-signing.key`, optional `vault-ca.pem`, mode 0600) on a persistent volume. Protect that volume as a credential store; losing it does not lose data encryption keys (those remain in Vault), but you must re-enter the Vault connection details in the UI. Include it in the credentials backup policy separately from PostgreSQL dumps.
 - Back up every Transit key name still referenced by `data_encryption_keys.kek_key_id`, `users.mfa_kek_id`, `users.mfa_pending_kek_id` (stored as `vault:<key-name>`), including older key versions while `min_decryption_version` permits them. Do not raise `min_decryption_version` until every organization has been re-wrapped onto the latest version.
 - Do not include Vault tokens, Vault root tokens, or `NEXORA_STATE_SIGNING_KEY` in database backups. Use scoped, renewable/expiring tokens delivered through `NEXORA_VAULT_TOKEN_FILE` where possible, and enable Vault audit devices.
 - Restore-test Vault separately: restore a snapshot into an isolated Vault/OpenBao, verify the Transit key names/versions decrypt known test ciphertext, then destroy the test copy.
@@ -104,7 +105,7 @@ ORDER BY 1;
 
 ### 3.3 What not to back up together
 
-Do **not** store `.env`, shell history, Compose files containing real KEKs, Vault tokens/recovery shares, `NEXORA_STATE_SIGNING_KEY`, or CLI config/token files in the same backup set as PostgreSQL dumps. CLI config files and pulled `.env` files are developer/CI data and should be protected by device/CI security controls.
+Do **not** store `.env`, shell history, Compose files containing real KEKs, Vault tokens/recovery shares, `NEXORA_STATE_SIGNING_KEY`, or CLI config/token files in the same backup set as PostgreSQL dumps. CLI config files and pulled `.env` files are developer/CI data and should be protected by device/CI security controls. The backend data volume used for UI-managed Vault settings is credential material and should also be kept out of database backup sets.
 
 ---
 
@@ -256,9 +257,11 @@ Every row must show `mk-2`, and the two MFA queries must return zero rows before
 
 **If the KEK is compromised (local):** immediately add a new KEK, restart, re-wrap DEKs/MFA, then rotate every organization's DEK (Section 5.1), rotate all upstream credentials stored in Nexora, revoke all sessions and API tokens (for every user or by forcing password resets/database updates), and audit access logs.
 
-#### 5.2.2 Vault / OpenBao Transit KEK (`NEXORA_KEY_PROVIDER=vault`)
+#### 5.2.2 Vault / OpenBao Transit KEK (`NEXORA_KEY_PROVIDER=vault` or UI-managed `auto`)
 
-Prerequisites: Vault/OpenBao reachable over TLS, Transit enabled, a least-privilege token policy (see [security.md §2](security.md#vault-transit-operations-and-policy)), and `NEXORA_STATE_SIGNING_KEY` configured. For the optional local Docker Compose Vault (`scripts/vault-local.sh setup`), run `scripts/vault-local.sh unseal` after a Vault container/host restart; keep `.vault-dev/init.json` safe (it contains the unseal key and root token).
+Prerequisites: Vault/OpenBao reachable over TLS, Transit enabled, a least-privilege token policy (see [security.md §2](security.md#vault-transit-operations-and-policy)), and `NEXORA_STATE_SIGNING_KEY` configured (for `auto` UI mode it is generated automatically in `NEXORA_DATA_DIR` unless supplied). For the optional local Docker Compose Vault (`scripts/vault-local.sh setup`), run `scripts/vault-local.sh unseal` after a Vault container/host restart; keep `.vault-dev/init.json` safe (it contains the unseal key and root token).
+
+**Connecting from the Security UI:** in `auto` mode (default), organization owners on a single-organization deployment can open **Security → Vault connection**, enter address/key name/transit mount/namespace/token/optional CA PEM, and click **Connect Vault** (or **Save connection**). Nexora validates the token with read + encrypt + decrypt checks, saves `/data/key-provider.json` (0600), switches the provider live, and writes `KEY_PROVIDER_CONFIGURED` to the audit log (no token). Existing local-key data stays readable via the legacy local key env while you run step 5; after verifying, remove the local key env/file and restart. In multi-organization deployments or if you prefer no token on the data volume, use the environment-managed steps below (`NEXORA_KEY_PROVIDER=vault`).
 
 ##### A. Migrate from the local provider to Vault Transit
 

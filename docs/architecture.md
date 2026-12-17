@@ -13,7 +13,7 @@ flowchart LR
     CI[CI/CD runner] -->|nexora CLI or REST / HTTPS| API
     Web -->|/api/v1 proxy / HTTPS| API
     API -->|JDBC / TLS| DB[(PostgreSQL 17)]
-    API -->|DEK wrap / unwrap| KMS[KEK provider<br/>local env/file or Vault Transit]
+    API -->|DEK wrap / unwrap| KMS[KEK provider<br/>local env/file, Vault Transit, or UI-saved Vault]
     CLI -->|local parsing, hashing, diff, atomic writes| Files[.env / .nexora.json]
 ```
 
@@ -33,7 +33,7 @@ flowchart LR
 
 1. **Modular monolith, not microservices.** One deployable backend with strict package boundaries and a single PostgreSQL database. This keeps transactions (version bump + snapshot + audit + notification + webhook outbox row) atomic.
 2. **Opaque server-side sessions.** Browser sessions and API tokens are random 256-bit values; only SHA-256 hashes are stored. Revocation is immediate.
-3. **Envelope encryption with pluggable KEK custody.** Each organization has data-encryption keys (DEKs). Depending on `NEXORA_KEY_PROVIDER`, a local keyring (`NEXORA_MASTER_KEY(S)` / `*_FILE`) or a HashiCorp Vault / OpenBao Transit key wraps DEKs and MFA secrets; with Vault, raw KEK material never enters the backend. Ciphertext is AES-256-GCM with a fresh 96-bit nonce and tenant/field-bound AAD.
+3. **Envelope encryption with pluggable KEK custody.** Each organization has data-encryption keys (DEKs). Depending on `NEXORA_KEY_PROVIDER`, a local keyring (`NEXORA_MASTER_KEY(S)` / `*_FILE`), a HashiCorp Vault / OpenBao Transit key (configured by env or saved from the Security UI), wraps DEKs and MFA secrets; with Vault, raw KEK material never enters the backend. Ciphertext is AES-256-GCM with a fresh 96-bit nonce and tenant/field-bound AAD.
 4. **Optimistic, version-based sync.** Every environment has a monotonically increasing `version` and an `ETag`. CLI pushes send only changed values, after a hash-only planning round trip, and are rejected on a stale base version.
 5. **Local-first CLI.** `.env` parsing, hashing, diffing, safe file writes, `.env.example` generation, and conflict presentation run locally.
 6. **Server is the security boundary.** The UI only reflects capabilities returned by the backend; every endpoint re-checks authorization.
@@ -169,7 +169,7 @@ API tokens additionally carry scopes (`sync:read`, `sync:write`, `cli`) and opti
 
 See [security.md](security.md) for the full trust model.
 
-- **KEK provider**: selected by `NEXORA_KEY_PROVIDER=local|vault`. `local` loads a 256-bit keyring from `NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEY` (or `*_FILE`), never persisted by Nexora, supporting multiple key ids and active id for rotation. `vault` uses HashiCorp Vault / OpenBao Transit (`NEXORA_VAULT_*`), keeping raw KEK bytes inside Vault; key ids are `vault:<key-name>`, with an optional legacy local keyring kept only to unwrap rows during migration. Both implement the `KeyProvider` seam (`wrap`/`unwrap`/`isCurrentWrap`/metadata refresh); unknown providers fail startup.
+- **KEK provider**: selected by `NEXORA_KEY_PROVIDER=auto|local|vault`. `auto` (default) can load a Vault connection saved from the Security UI (persisted in the backend data directory, never in PostgreSQL), otherwise uses Vault env vars, then a local env/file keyring, or starts unconfigured for first-run UI setup. `local` loads a 256-bit keyring from `NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEY` (or `*_FILE`), never persisted by Nexora, supporting multiple key ids and active id for rotation. `vault` uses HashiCorp Vault / OpenBao Transit (`NEXORA_VAULT_*`) or UI-saved settings, keeping raw KEK bytes inside Vault; key ids are `vault:<key-name>`, with an optional legacy local keyring kept only to unwrap rows during migration. All modes use the `KeyProviderManager`/`KeyProvider` seam (`wrap`/`unwrap`/`isCurrentWrap`/metadata refresh); invalid explicit modes fail startup.
 - **DEK**: random 256-bit key per organization, stored only wrapped in `data_encryption_keys` (AES-256-GCM under local KEK, or Transit ciphertext under Vault). Active + retired keys are retained until re-encryption completes.
 - **Value encryption**: AES-256-GCM, 12-byte random nonce, 128-bit tag. AAD binds `nexora:v1:{orgId}:{purpose}:{logicalKey}` so ciphertext cannot be transplanted across tenants or keys. This layer is identical for both KEK providers.
 - **OAuth state cookies**: signed with a separate HMAC-SHA256 key (`NEXORA_STATE_SIGNING_KEY`); required with `vault`, with local active-KEK fallback only for `local`.

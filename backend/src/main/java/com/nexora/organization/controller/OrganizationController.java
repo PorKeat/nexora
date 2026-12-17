@@ -21,6 +21,7 @@ import com.nexora.organization.dto.OrganizationDtos.OrganizationList;
 import com.nexora.organization.dto.OrganizationDtos.UpdateMemberRoleRequest;
 import com.nexora.organization.dto.OrganizationDtos.UpdateOrganizationRequest;
 import com.nexora.secrets.service.SecurityAdminService;
+import com.nexora.secrets.dto.SecurityDtos.ConnectVaultRequest;
 import com.nexora.secrets.dto.SecurityDtos.DekRotationResult;
 import com.nexora.secrets.dto.SecurityDtos.KekRewrapResult;
 import com.nexora.secrets.dto.SecurityDtos.SecurityOverview;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -143,6 +145,13 @@ public class OrganizationController {
     @PostMapping("/organizations/{organizationId}/security/rewrap-deks")
     public KekRewrapResult rewrapDeks(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID organizationId) {
         return securityAdminService.rewrapDeks(principal, RequestMeta.actor(principal), organizationId);
+    }
+
+    @PutMapping("/organizations/{organizationId}/security/key-provider/vault")
+    public SecurityOverview connectVault(@AuthenticationPrincipal AuthPrincipal principal,
+                                         @PathVariable UUID organizationId,
+                                         @Valid @RequestBody ConnectVaultRequest request) {
+        return securityAdminService.connectVault(principal, RequestMeta.actor(principal), organizationId, request);
     }
 
     @GetMapping("/invitations/{token}")

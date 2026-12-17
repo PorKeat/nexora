@@ -23,6 +23,8 @@ data:
   # For "vault", set NEXORA_VAULT_ADDR, optionally NEXORA_VAULT_KEY_NAME / NEXORA_VAULT_CA_CERT_FILE,
   # mount a token file for NEXORA_VAULT_TOKEN_FILE, and add NEXORA_STATE_SIGNING_KEY to nexora-secrets.
   NEXORA_KEY_PROVIDER: "local"
+  # UI-managed Vault setup (NEXORA_KEY_PROVIDER=auto) stores 0600 files in NEXORA_DATA_DIR;
+  # mount a shared persistent volume at /data and set NEXORA_DATA_DIR=/data to use it in Kubernetes.
   NEXORA_MASTER_KEY_ID: "mk-1"
   NEXORA_ACTIVE_MASTER_KEY_ID: "mk-1"
   SPRING_PROFILES_ACTIVE: "prod"

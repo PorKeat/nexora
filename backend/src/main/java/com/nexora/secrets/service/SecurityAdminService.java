@@ -2,6 +2,7 @@ package com.nexora.secrets.service;
 
 import com.nexora.auth.security.AuthPrincipal;
 import com.nexora.common.web.RequestMeta.Actor;
+import com.nexora.secrets.dto.SecurityDtos.ConnectVaultRequest;
 import com.nexora.secrets.dto.SecurityDtos.DekRotationResult;
 import com.nexora.secrets.dto.SecurityDtos.KekRewrapResult;
 import com.nexora.secrets.dto.SecurityDtos.SecurityOverview;
@@ -11,6 +12,13 @@ import java.util.UUID;
 public interface SecurityAdminService {
 
     public SecurityOverview overview(AuthPrincipal principal, UUID organizationId);
+
+    /**
+     * Validates and saves a Vault Transit connection entered from the Security UI,
+     * switches the runtime KEK provider, and audits the change. Deployment-managed
+     * providers ({@code local}/{@code vault} env) are read-only.
+     */
+    public SecurityOverview connectVault(AuthPrincipal principal, Actor actor, UUID organizationId, ConnectVaultRequest request);
 
     /**
      * Rotates the organization's active DEK and re-encrypts every secret ciphertext (live, historical snapshots,

@@ -3,10 +3,14 @@ package com.nexora.secrets.config;
 import com.nexora.common.config.AppProperties;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StateSigningKeyTest {
 
@@ -60,5 +64,27 @@ class StateSigningKeyTest {
         remoteWithLegacy.getCrypto().setMasterKey(b64(3));
         MasterKeyRing legacyRing = new MasterKeyRing(remoteWithLegacy);
         assertThrows(IllegalStateException.class, () -> new StateSigningKey(remoteWithLegacy, legacyRing));
+    }
+
+    @Test
+    void autoModeGeneratesAndReusesPersistedStateSigningKey() throws Exception {
+        Path dir = Files.createTempDirectory("nexora-state-key-test-");
+        try {
+            AppProperties props = new AppProperties();
+            props.getCrypto().setProvider("auto");
+            props.getCrypto().setDataDir(dir.toString());
+            MasterKeyRing ring = new MasterKeyRing(props);
+            StateSigningKey first = new StateSigningKey(props, ring);
+            byte[] firstBytes = first.hmacKey().getEncoded();
+            assertEquals(32, firstBytes.length);
+            assertTrue(Files.isRegularFile(dir.resolve("state-signing.key")));
+            StateSigningKey second = new StateSigningKey(props, ring);
+            assertArrayEquals(firstBytes, second.hmacKey().getEncoded());
+            first.clear();
+            second.clear();
+        } finally {
+            Files.deleteIfExists(dir.resolve("state-signing.key"));
+            Files.deleteIfExists(dir);
+        }
     }
 }
