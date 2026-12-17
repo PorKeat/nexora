@@ -46,13 +46,30 @@ spec:
                 secretKeyRef:
                   name: nexora-secrets
                   key: POSTGRES_PASSWORD
-            # For KEK rotation prefer mounting NEXORA_MASTER_KEYS_FILE from a
-            # secret volume managed outside the database backup boundary.
+            # Local KEK provider (NEXORA_KEY_PROVIDER=local) requires NEXORA_MASTER_KEY
+            # or a mounted NEXORA_MASTER_KEYS_FILE. With the Vault Transit provider this
+            # is optional legacy material kept only while migrating existing rows.
             - name: NEXORA_MASTER_KEY
               valueFrom:
                 secretKeyRef:
                   name: nexora-secrets
                   key: NEXORA_MASTER_KEY
+                  optional: true
+            # Required when NEXORA_KEY_PROVIDER=vault (dedicated OAuth state HMAC key).
+            - name: NEXORA_STATE_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_STATE_SIGNING_KEY
+                  optional: true
+            # Optional static Vault token; prefer NEXORA_VAULT_TOKEN_FILE with a mounted
+            # short-lived token file (Vault Agent / Kubernetes auth) in production.
+            - name: NEXORA_VAULT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: nexora-secrets
+                  key: NEXORA_VAULT_TOKEN
+                  optional: true
             # Optional social sign-in. Create OAuth apps and put the secrets in nexora-secrets:
             #   NEXORA_GOOGLE_CLIENT_SECRET, NEXORA_GITHUB_CLIENT_SECRET
             # Set NEXORA_AUTH_LOCAL_ENABLED=false in nexora-config for social-only login,

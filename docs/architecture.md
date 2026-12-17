@@ -13,7 +13,7 @@ flowchart LR
     CI[CI/CD runner] -->|nexora CLI or REST / HTTPS| API
     Web -->|/api/v1 proxy / HTTPS| API
     API -->|JDBC / TLS| DB[(PostgreSQL 17)]
-    API -->|wrapped DEK requests| KMS[KEK: env var or secret file]
+    API -->|DEK wrap / unwrap| KMS[KEK provider<br/>local env/file or Vault Transit]
     CLI -->|local parsing, hashing, diff, atomic writes| Files[.env / .nexora.json]
 ```
 
@@ -25,14 +25,15 @@ flowchart LR
 | Nexora dashboard (Next.js 15, TypeScript) | Yes in the default self-hosted stack | UI; also serves a same-origin `/api/v1` proxy |
 | Nexora CLI (Go) | Optional | Local developer/CI synchronization, `nexora run` |
 | PostgreSQL 17 | Yes | The only required stateful service |
-| Master key (KEK) | Yes | External secret, never stored in PostgreSQL or source control |
-| Redis, Vault, Keycloak, Kafka, SMTP, Prometheus | No | Optional adapters/operations; none are required to run Nexora |
+| KEK source | Yes | Local env/mounted keyring (`NEXORA_KEY_PROVIDER=local`) or Vault/OpenBao Transit (`vault`); never stored in PostgreSQL or source control |
+| HashiCorp Vault / OpenBao | No | Optional KEK provider when `NEXORA_KEY_PROVIDER=vault` (Transit encrypt/decrypt) |
+| Redis, Keycloak, Kafka, SMTP, Prometheus | No | Optional adapters/operations; none are required to run Nexora |
 
 ### Core decisions
 
 1. **Modular monolith, not microservices.** One deployable backend with strict package boundaries and a single PostgreSQL database. This keeps transactions (version bump + snapshot + audit + notification + webhook outbox row) atomic.
 2. **Opaque server-side sessions.** Browser sessions and API tokens are random 256-bit values; only SHA-256 hashes are stored. Revocation is immediate.
-3. **Envelope encryption in-process.** Each organization has data-encryption keys (DEKs). A KEK loaded from `NEXORA_MASTER_KEY(S)` wraps DEKs. Ciphertext is AES-256-GCM with a fresh 96-bit nonce and tenant/field-bound AAD.
+3. **Envelope encryption with pluggable KEK custody.** Each organization has data-encryption keys (DEKs). Depending on `NEXORA_KEY_PROVIDER`, a local keyring (`NEXORA_MASTER_KEY(S)` / `*_FILE`) or a HashiCorp Vault / OpenBao Transit key wraps DEKs and MFA secrets; with Vault, raw KEK material never enters the backend. Ciphertext is AES-256-GCM with a fresh 96-bit nonce and tenant/field-bound AAD.
 4. **Optimistic, version-based sync.** Every environment has a monotonically increasing `version` and an `ETag`. CLI pushes send only changed values, after a hash-only planning round trip, and are rejected on a stale base version.
 5. **Local-first CLI.** `.env` parsing, hashing, diffing, safe file writes, `.env.example` generation, and conflict presentation run locally.
 6. **Server is the security boundary.** The UI only reflects capabilities returned by the backend; every endpoint re-checks authorization.
@@ -51,7 +52,7 @@ flowchart LR
 │       ├── projects/         projects, project members, access overview
 │       ├── environments/     environments, access policies, compare, copy
 │       ├── variables/        variable CRUD, reveal, rotate, import/export
-│       ├── secrets/          KEK keyring, DEK lifecycle, envelope crypto, rotation
+│       ├── secrets/          KEK providers (local/Vault Transit), DEK lifecycle, envelope crypto, rotation
 │       ├── synchronization/  sync status/pull/plan/apply, CLI discovery
 │       ├── versioning/       environment versions, snapshots, rollback
 │       ├── audit/            audit log query + writer
@@ -125,7 +126,7 @@ flowchart TB
 - Passwords: BCrypt (cost 12), 12–128 characters, validated on register/change/reset.
 - Browser sessions: opaque 256-bit token in `nexora_session` (`HttpOnly`, `SameSite=Strict`, `Secure` in production), plus readable `nexora_csrf` double-submit cookie. PostgreSQL stores only the session and CSRF token hashes.
 - Session listing and per-session revocation; changing a password revokes all other sessions.
-- Optional TOTP MFA (RFC 6238, 6 digits, 30 s skew ±1) with one-time recovery codes. Setup requires confirmation with a valid code. MFA secrets are encrypted directly with the KEK, not an org DEK.
+- Optional TOTP MFA (RFC 6238, 6 digits, 30 s skew ±1) with one-time recovery codes. Setup requires confirmation with a valid code. MFA secrets are wrapped directly by the active KEK provider with an AAD binding, not an org DEK.
 - CLI login exchanges email/password (+ MFA) for a revocable CLI API token stored in the CLI config with `0600` permissions.
 - Password reset uses one-time hashed tokens with a 30-minute expiry. In development, the reset URL is returned to the requester so the flow is fully usable without SMTP; production leaves `expose-reset-token` off. An SMTP/mail adapter is an optional future integration.
 - OIDC/Keycloak is deliberately **not** required. An `IdentityProvider` seam is documented in ADR 0002 for a future adapter.
@@ -168,13 +169,14 @@ API tokens additionally carry scopes (`sync:read`, `sync:write`, `cli`) and opti
 
 See [security.md](security.md) for the full trust model.
 
-- **KEK**: 256-bit key(s) loaded from `NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEY` (or `*_FILE`), never persisted by Nexora. Supports a versioned keyring and active key id for rotation.
-- **DEK**: random 256-bit key per organization, stored only wrapped (`AES-256-GCM` under the KEK) in `data_encryption_keys`. Active + retired keys are retained until re-encryption completes.
-- **Value encryption**: AES-256-GCM, 12-byte random nonce, 128-bit tag. AAD binds `nexora:v1:{orgId}:{purpose}:{logicalKey}` so ciphertext cannot be transplanted across tenants or keys.
+- **KEK provider**: selected by `NEXORA_KEY_PROVIDER=local|vault`. `local` loads a 256-bit keyring from `NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEY` (or `*_FILE`), never persisted by Nexora, supporting multiple key ids and active id for rotation. `vault` uses HashiCorp Vault / OpenBao Transit (`NEXORA_VAULT_*`), keeping raw KEK bytes inside Vault; key ids are `vault:<key-name>`, with an optional legacy local keyring kept only to unwrap rows during migration. Both implement the `KeyProvider` seam (`wrap`/`unwrap`/`isCurrentWrap`/metadata refresh); unknown providers fail startup.
+- **DEK**: random 256-bit key per organization, stored only wrapped in `data_encryption_keys` (AES-256-GCM under local KEK, or Transit ciphertext under Vault). Active + retired keys are retained until re-encryption completes.
+- **Value encryption**: AES-256-GCM, 12-byte random nonce, 128-bit tag. AAD binds `nexora:v1:{orgId}:{purpose}:{logicalKey}` so ciphertext cannot be transplanted across tenants or keys. This layer is identical for both KEK providers.
+- **OAuth state cookies**: signed with a separate HMAC-SHA256 key (`NEXORA_STATE_SIGNING_KEY`); required with `vault`, with local active-KEK fallback only for `local`.
 - Secret columns are never plaintext. Non-secret variables live in `plain_value`; secret variables live only in `secret_ciphertext` with `plain_value NULL`, enforced by a PostgreSQL check constraint.
 - Reveal is a separate, permissioned, audited operation. List/detail APIs return `value: null` for secrets and a mask.
 - Version snapshots duplicate ciphertext (never plaintext). Rollback decrypts inside the backend and re-encrypts with the active DEK.
-- DEK rotation (`POST /organizations/{id}/security/rotate-dek`) creates a new active DEK and re-encrypts all live secret values, all historical secret snapshots, and webhook signing secrets in one transaction. KEK re-wrap moves wrapped DEKs to the active KEK without touching ciphertext.
+- DEK rotation (`POST /organizations/{id}/security/rotate-dek`) creates a new active DEK and re-encrypts all live secret values, all historical secret snapshots, and webhook signing secrets in one transaction. KEK re-wrap (`POST .../security/rewrap-deks`) moves wrapped DEKs and MFA secrets to the active KEK (and latest Vault Transit key version where versioned) without touching ciphertext; re-wrapping all organizations is also the local → Vault migration path.
 
 ## 5. Versioning and synchronization
 
@@ -264,7 +266,7 @@ Mechanisms: bounded pagination, batched `IN` aggregates instead of N+1 queries, 
 
 ## 9. What is intentionally not in the first release
 
-- External OIDC/Keycloak SSO, external KMS/Vault, Redis, Kafka, service mesh, microservices.
+- External OIDC/Keycloak SSO, cloud KMS adapters (AWS/GCP/Azure), Redis, Kafka, service mesh, microservices.
 - Automatic webhook retry scheduling beyond bounded in-process retries (deliveries remain recorded for inspection and manual test).
 - Multi-region active-active deployment or zero-knowledge client-side encryption (the server must decrypt to sync and reveal; see security trust model).
 - OAuth "connect GitHub" flows. CI/CD integration is delivered through scoped tokens, `nexora run`, documented pipeline recipes, and signed webhooks.

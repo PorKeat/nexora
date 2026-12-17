@@ -5,7 +5,7 @@ import com.nexora.auth.exception.OAuthException;
 import com.nexora.auth.service.AuthService;
 import com.nexora.auth.service.OAuthService;
 import com.nexora.common.config.AppProperties;
-import com.nexora.secrets.config.MasterKeyRing;
+import com.nexora.secrets.config.StateSigningKey;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -13,7 +13,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -47,7 +46,7 @@ public class OAuthServiceImpl implements OAuthService {
     private static final Base64.Decoder B64_URL_DECODER = Base64.getUrlDecoder();
 
     private final AppProperties properties;
-    private final MasterKeyRing keyRing;
+    private final StateSigningKey stateSigningKey;
     private final AuthService authService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -57,10 +56,10 @@ public class OAuthServiceImpl implements OAuthService {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
-    public OAuthServiceImpl(AppProperties properties, MasterKeyRing keyRing, AuthService authService,
+    public OAuthServiceImpl(AppProperties properties, StateSigningKey stateSigningKey, AuthService authService,
                             ObjectMapper objectMapper, Clock clock) {
         this.properties = properties;
-        this.keyRing = keyRing;
+        this.stateSigningKey = stateSigningKey;
         this.authService = authService;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -299,8 +298,7 @@ public class OAuthServiceImpl implements OAuthService {
     private String sign(String encodedPayload) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            byte[] keyBytes = keyRing.requireKey(keyRing.activeKeyId()).getEncoded();
-            mac.init(new SecretKeySpec(keyBytes, "HmacSHA256"));
+            mac.init(stateSigningKey.hmacKey());
             mac.update(STATE_SIGNING_CONTEXT.getBytes(StandardCharsets.UTF_8));
             byte[] signature = mac.doFinal(encodedPayload.getBytes(StandardCharsets.UTF_8));
             return base64Url(signature);

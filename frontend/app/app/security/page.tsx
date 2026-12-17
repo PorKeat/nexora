@@ -164,7 +164,9 @@ export default function SecuritySettingsPage() {
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0 border-b">
                 <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Master key (KEK)</CardTitle>
-                <Badge variant="orange">External secret</Badge>
+                <Badge variant={data.keyProvider === "vault" ? "success" : "orange"}>
+                  {data.keyProvider === "vault" ? "Vault Transit" : "Env / file"}
+                </Badge>
               </CardHeader>
               <CardContent className="space-y-4 p-4 sm:p-5">
                 <div className="rounded-lg border bg-muted/30 p-3.5">
@@ -179,7 +181,11 @@ export default function SecuritySettingsPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                  <p className="text-[11px] text-muted-foreground">Rotate via <code className="font-mono">NEXORA_MASTER_KEYS</code>, restart, then re-wrap.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {data.keyProvider === "vault"
+                      ? "Wrapped inside Vault Transit. Re-wrap after migrating keys, rotating the Transit key, or changing the key name."
+                      : <>Rotate via <code className="font-mono">NEXORA_MASTER_KEYS</code>, restart, then re-wrap.</>}
+                  </p>
                   <Button variant="outline" size="sm" onClick={() => setRewrapOpen(true)}><KeyRound /> Re-wrap DEKs</Button>
                 </div>
               </CardContent>
@@ -316,7 +322,7 @@ export default function SecuritySettingsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Re-wrap DEKs under {data?.activeMasterKeyId}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Each data encryption key currently wrapped by an older master key is unwrapped in memory and re-wrapped under the active master key <code className="font-mono">{data?.activeMasterKeyId}</code>. Secret ciphertext is not modified. DEKs already wrapped under the active key are left untouched.
+              Each data encryption key currently wrapped by an older or different master key is unwrapped and re-wrapped under the active master key <code className="font-mono">{data?.activeMasterKeyId}</code>. Secret ciphertext is not modified. DEKs already wrapped under the active key are left untouched.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

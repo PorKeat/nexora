@@ -52,7 +52,7 @@ Every response carries `X-Request-Id`. API responses use `Cache-Control: no-stor
 | POST | `/password` | session + CSRF | `{currentPassword, newPassword}` → 204. Revokes other sessions, pending resets, and all API tokens owned by the user. |
 | POST | `/forgot-password` | public | `{email}` → 202 `{message, devResetUrl?}`. `devResetUrl` only when `NEXORA_EXPOSE_RESET_TOKEN=true` (development). Always returns the same message. |
 | POST | `/reset-password` | public | `{token, newPassword}` → 204. Single-use token (row-locked), 30 min. Revokes all sessions and all API tokens (CLI + service). |
-| POST | `/mfa/setup` | session + CSRF | → `{secret, otpauthUri}`. Stores a pending secret encrypted under the master key; expires in 10 minutes. |
+| POST | `/mfa/setup` | session + CSRF | → `{secret, otpauthUri}`. Stores a pending secret wrapped by the active master-key provider (local KEK or Vault Transit); expires in 10 minutes. |
 | POST | `/mfa/confirm` | session + CSRF | `{code}` → `{recoveryCodes:[10]}` shown once. |
 | POST | `/mfa/disable` | session + CSRF | `{password, code}` → 204. `code` may be TOTP or unused recovery code. |
 | GET | `/oauth2/providers` | public | `{localEnabled, google, github}` — which sign-in methods are configured. |
@@ -83,9 +83,9 @@ Local password endpoints (`/register`, `/login`, `/cli/login`, `/password`, `/fo
 | POST | `/invitations/{token}/accept` | session + CSRF | Logged-in user whose email matches accepts. Idempotent for existing members. → membership. |
 | GET | `/organizations/{orgId}/dashboard` | member | Dashboard aggregate for projects/environments the caller can access: counts, 14-day activity series, recent activity, secret-access activity, sync status, name maps. |
 | GET | `/organizations/{orgId}/access` | member | Projects the caller administers with every environment, policy, and explicit grant. |
-| GET | `/organizations/{orgId}/security` | admin | `{activeMasterKeyId, availableMasterKeyIds, activeDek?, deks[], liveSecrets, snapshotSecrets, webhooks, sessionDurationHours}`. No key bytes. |
-| POST | `/organizations/{orgId}/security/rotate-dek` | admin | Transactionally re-encrypts live secrets, snapshot secrets, and webhook signing secrets under a new DEK → `{previousDekId,newDekId,activeMasterKeyId,liveSecretsReEncrypted,snapshotSecretsReEncrypted,webhookSecretsReEncrypted}`. |
-| POST | `/organizations/{orgId}/security/rewrap-deks` | admin | Re-wraps DEKs (and any MFA secrets wrapped by older keyring ids) under the active KEK → `{activeMasterKeyId,deksChecked,deksRewrapped,deksAlreadyUnderActiveKey,mfaSecretsRewrapped}`. |
+| GET | `/organizations/{orgId}/security` | admin | `{keyProvider, activeMasterKeyId, availableMasterKeyIds, activeDek?, deks[], liveSecrets, snapshotSecrets, webhooks, sessionDurationHours}`. `keyProvider` is `local` or `vault`; no key bytes or tokens are returned. |
+| POST | `/organizations/{orgId}/security/rotate-dek` | admin | Transactionally re-encrypts live secrets, snapshot secrets, and webhook signing secrets under a new DEK (wrapped by the active KEK provider) → `{previousDekId,newDekId,activeMasterKeyId,liveSecretsReEncrypted,snapshotSecretsReEncrypted,webhookSecretsReEncrypted}`. |
+| POST | `/organizations/{orgId}/security/rewrap-deks` | admin | Refreshes active key metadata (e.g. latest Vault Transit key version) and re-wraps DEKs and member MFA secrets that are not under the active KEK/version; returns `{activeMasterKeyId,deksChecked,deksRewrapped,deksAlreadyUnderActiveKey,mfaSecretsRewrapped}`. |
 
 Registration with an invite (`POST /auth/register` with `inviteToken`) verifies the invitation email matches, creates the user, and joins the organization with the invited role in one transaction.
 

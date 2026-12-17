@@ -19,6 +19,7 @@ public final class SecurityDtos {
 
     public record SecurityOverview(
             UUID organizationId,
+            String keyProvider,
             String activeMasterKeyId,
             List<String> availableMasterKeyIds,
             DekView activeDek,

@@ -20,9 +20,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             select distinct u from User u, OrganizationMember m
             where m.userId = u.id
               and m.organizationId = :organizationId
-              and ((u.mfaKekId is not null and u.mfaKekId <> :activeKekId)
-                or (u.mfaPendingKekId is not null and u.mfaPendingKekId <> :activeKekId))
+              and (u.mfaKekId is not null or u.mfaPendingKekId is not null)
             """)
-    List<User> findUsersWithMfaWrappedByOtherKeksInOrganization(@Param("organizationId") UUID organizationId,
-                                                               @Param("activeKekId") String activeKekId);
+    List<User> findUsersWithMfaSecretsInOrganization(@Param("organizationId") UUID organizationId);
 }

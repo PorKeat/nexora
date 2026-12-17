@@ -1,9 +1,9 @@
 package com.nexora.secrets.service.impl;
 
-import com.nexora.secrets.config.MasterKeyRing;
 import com.nexora.secrets.exception.CryptoException;
 import com.nexora.secrets.model.DekRef;
 import com.nexora.secrets.model.EncryptedPayload;
+import com.nexora.secrets.provider.KeyProvider;
 import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.secrets.service.KeyManagementService;
 
@@ -24,17 +24,17 @@ public class EnvelopeCryptoServiceImpl implements EnvelopeCryptoService {
     private static final int GCM_TAG_BITS = 128;
     private static final int NONCE_BYTES = 12;
     private final KeyManagementService keyManagement;
-    private final MasterKeyRing keyRing;
+    private final KeyProvider keyProvider;
 
     private final SecureRandom random = new SecureRandom();
 
-    public EnvelopeCryptoServiceImpl(KeyManagementService keyManagement, MasterKeyRing keyRing) {
-            this.keyManagement = keyManagement;
-            this.keyRing = keyRing;
-        }
+    public EnvelopeCryptoServiceImpl(KeyManagementService keyManagement, KeyProvider keyProvider) {
+        this.keyManagement = keyManagement;
+        this.keyProvider = keyProvider;
+    }
 
-        @Override
-        public EncryptedPayload encrypt(UUID organizationId, String purpose, String logicalKey, String plaintext) {
+    @Override
+    public EncryptedPayload encrypt(UUID organizationId, String purpose, String logicalKey, String plaintext) {
         DekRef dek = keyManagement.getOrCreateActiveDek(organizationId);
         try {
             return encryptWithDek(dek, purpose, logicalKey, plaintext);
@@ -109,16 +109,11 @@ public class EnvelopeCryptoServiceImpl implements EnvelopeCryptoService {
     public DirectCiphertext encryptWithKek(String aad, String plaintext) {
         byte[] plainBytes = plaintext.getBytes(StandardCharsets.UTF_8);
         try {
-            String kekId = keyRing.activeKeyId();
-            byte[] nonce = new byte[NONCE_BYTES];
-            random.nextBytes(nonce);
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, keyRing.requireKey(kekId), new GCMParameterSpec(GCM_TAG_BITS, nonce));
-            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
-            return new DirectCiphertext(cipher.doFinal(plainBytes), nonce, kekId);
+            KeyProvider.WrappedKey wrapped = keyProvider.wrap(plainBytes, aad.getBytes(StandardCharsets.UTF_8));
+            return new DirectCiphertext(wrapped.ciphertext(), wrapped.nonce(), wrapped.keyId());
         } catch (CryptoException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             throw new CryptoException("Unable to encrypt protected value", e);
         } finally {
             Arrays.fill(plainBytes, (byte) 0);
@@ -127,19 +122,16 @@ public class EnvelopeCryptoServiceImpl implements EnvelopeCryptoService {
 
     @Override
     public String decryptWithKek(String aad, byte[] ciphertext, byte[] nonce, String kekId) {
-        if (ciphertext == null || nonce == null || kekId == null) {
+        if (ciphertext == null || kekId == null || nonce == null) {
             throw new CryptoException("Protected value is incomplete");
         }
         byte[] plain = null;
         try {
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, keyRing.requireKey(kekId), new GCMParameterSpec(GCM_TAG_BITS, nonce));
-            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
-            plain = cipher.doFinal(ciphertext);
+            plain = keyProvider.unwrap(ciphertext, nonce, kekId, aad.getBytes(StandardCharsets.UTF_8));
             return new String(plain, StandardCharsets.UTF_8);
         } catch (CryptoException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             throw new CryptoException("Unable to decrypt protected value", e);
         } finally {
             if (plain != null) {

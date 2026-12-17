@@ -2,10 +2,10 @@ package com.nexora.secrets.service.impl;
 
 import com.nexora.common.config.AppProperties;
 import com.nexora.organization.repository.OrganizationRepository;
-import com.nexora.secrets.config.MasterKeyRing;
 import com.nexora.secrets.entity.DataEncryptionKey;
 import com.nexora.secrets.exception.CryptoException;
 import com.nexora.secrets.model.DekRef;
+import com.nexora.secrets.provider.KeyProvider;
 import com.nexora.secrets.repository.DataEncryptionKeyRepository;
 import com.nexora.secrets.service.KeyManagementService;
 
@@ -19,23 +19,19 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
 public class KeyManagementServiceImpl implements KeyManagementService {
 
     private static final int MAX_CACHE_ENTRIES = 2048;
-    private static final int GCM_TAG_BITS = 128;
-    private static final int NONCE_BYTES = 12;
     private final DataEncryptionKeyRepository dekRepository;
     private final OrganizationRepository organizationRepository;
-    private final MasterKeyRing keyRing;
+    private final KeyProvider keyProvider;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -47,11 +43,11 @@ public class KeyManagementServiceImpl implements KeyManagementService {
 
     public KeyManagementServiceImpl(DataEncryptionKeyRepository dekRepository,
                                     OrganizationRepository organizationRepository,
-                                    MasterKeyRing keyRing,
+                                    KeyProvider keyProvider,
                                     AppProperties properties) {
         this.dekRepository = dekRepository;
         this.organizationRepository = organizationRepository;
-        this.keyRing = keyRing;
+        this.keyProvider = keyProvider;
         this.cacheTtl = Duration.ofMinutes(Math.max(1, properties.getCrypto().getDekCacheTtlMinutes()));
     }
 
@@ -74,16 +70,14 @@ public class KeyManagementServiceImpl implements KeyManagementService {
                 active.setId(UUID.randomUUID());
                 active.setOrganizationId(organizationId);
                 active.setStatus(DataEncryptionKey.ACTIVE);
-                active.setKekKeyId(keyRing.activeKeyId());
                 active.setCreatedAt(now);
                 byte[] rawDek = new byte[32];
                 random.nextBytes(rawDek);
                 try {
-                    byte[] nonce = new byte[NONCE_BYTES];
-                    random.nextBytes(nonce);
-                    byte[] wrapped = wrap(rawDek, keyRing.activeKeyId(), nonce, wrapAad(organizationId));
-                    active.setWrappedKey(wrapped);
-                    active.setWrapNonce(nonce);
+                    WrappedDek wrapped = wrapDek(rawDek, organizationId);
+                    active.setKekKeyId(wrapped.kekKeyId());
+                    active.setWrappedKey(wrapped.ciphertext());
+                    active.setWrapNonce(wrapped.nonce());
                     dekRepository.saveAndFlush(active);
                     CachedDek cachedDek = new CachedDek(active.getId(), organizationId, rawDek, active.getKekKeyId(), now.plus(cacheTtl));
                     cache(active, cachedDek);
@@ -119,18 +113,17 @@ public class KeyManagementServiceImpl implements KeyManagementService {
         byte[] rawDek = new byte[32];
         random.nextBytes(rawDek);
         try {
+            WrappedDek wrapped = wrapDek(rawDek, organizationId);
             DataEncryptionKey entity = new DataEncryptionKey();
             entity.setId(UUID.randomUUID());
             entity.setOrganizationId(organizationId);
             entity.setStatus(DataEncryptionKey.ACTIVE);
-            entity.setKekKeyId(keyRing.activeKeyId());
+            entity.setKekKeyId(wrapped.kekKeyId());
             entity.setCreatedAt(now);
-            byte[] nonce = new byte[NONCE_BYTES];
-            random.nextBytes(nonce);
-            entity.setWrapNonce(nonce);
-            entity.setWrappedKey(wrap(rawDek, keyRing.activeKeyId(), nonce, wrapAad(organizationId)));
+            entity.setWrapNonce(wrapped.nonce());
+            entity.setWrappedKey(wrapped.ciphertext());
             dekRepository.save(entity);
-            CachedDek cachedDek = new CachedDek(entity.getId(), organizationId, rawDek, keyRing.activeKeyId(), now.plus(cacheTtl));
+            CachedDek cachedDek = new CachedDek(entity.getId(), organizationId, rawDek, wrapped.kekKeyId(), now.plus(cacheTtl));
             cache(entity, cachedDek);
             return entity;
         } catch (RuntimeException e) {
@@ -141,54 +134,52 @@ public class KeyManagementServiceImpl implements KeyManagementService {
 
     @Override
     public DekRef unwrap(DataEncryptionKey entity) {
-        try {
-            SecretKeySpec kek = keyRing.requireKey(entity.getKekKeyId());
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, kek, new GCMParameterSpec(GCM_TAG_BITS, entity.getWrapNonce()));
-            cipher.updateAAD(wrapAad(entity.getOrganizationId()));
-            byte[] raw = cipher.doFinal(entity.getWrappedKey());
-            if (raw.length != 32) {
-                Arrays.fill(raw, (byte) 0);
-                throw new CryptoException("Wrapped data encryption key has an invalid length");
-            }
-            return new DekRef(entity.getId(), entity.getOrganizationId(), raw, entity.getKekKeyId());
-        } catch (CryptoException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new CryptoException("Unable to unwrap data encryption key", e);
+        byte[] raw = unwrapDek(entity.getWrappedKey(), entity.getWrapNonce(), entity.getKekKeyId(), entity.getOrganizationId());
+        if (raw.length != 32) {
+            Arrays.fill(raw, (byte) 0);
+            throw new CryptoException("Wrapped data encryption key has an invalid length");
         }
+        return new DekRef(entity.getId(), entity.getOrganizationId(), raw, entity.getKekKeyId());
     }
 
     @Override
-    public byte[] wrap(byte[] rawDek, String kekKeyId, byte[] nonce, byte[] aad) {
-        try {
-            SecretKeySpec kek = keyRing.requireKey(kekKeyId);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, kek, new GCMParameterSpec(GCM_TAG_BITS, nonce));
-            cipher.updateAAD(aad);
-            return cipher.doFinal(rawDek);
-        } catch (CryptoException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new CryptoException("Unable to wrap data encryption key", e);
-        }
+    public WrappedDek wrapDek(byte[] rawDek, UUID organizationId) {
+        KeyProvider.WrappedKey wrapped = keyProvider.wrap(rawDek, wrapAad(organizationId));
+        return new WrappedDek(wrapped.ciphertext(), wrapped.nonce(), wrapped.keyId());
     }
 
     @Override
-    public byte[] wrapAad(UUID organizationId) {
+    public byte[] unwrapDek(byte[] wrappedKey, byte[] wrapNonce, String kekKeyId, UUID organizationId) {
+        return keyProvider.unwrap(wrappedKey, wrapNonce, kekKeyId, wrapAad(organizationId));
+    }
+
+    @Override
+    public String activeKekId() {
+        return keyProvider.activeKeyId();
+    }
+
+    @Override
+    public List<String> availableKekIds() {
+        return keyProvider.availableKeyIds();
+    }
+
+    @Override
+    public String keyProviderName() {
+        return keyProvider.providerName();
+    }
+
+    @Override
+    public boolean isCurrentWrap(byte[] wrappedKey, byte[] wrapNonce, String kekKeyId) {
+        return keyProvider.isCurrentWrap(wrappedKey, wrapNonce, kekKeyId);
+    }
+
+    @Override
+    public void refreshActiveKey() {
+        keyProvider.refreshActiveKey();
+    }
+
+    private byte[] wrapAad(UUID organizationId) {
         return ("nexora:dek:" + organizationId).getBytes(StandardCharsets.UTF_8);
-    }
-
-    @Override
-    public byte[] newNonce() {
-        byte[] nonce = new byte[NONCE_BYTES];
-        random.nextBytes(nonce);
-        return nonce;
-    }
-
-    @Override
-    public void cacheDek(DataEncryptionKey entity, DekRef ref) {
-        cache(entity, new CachedDek(ref.id(), ref.organizationId(), ref.key().clone(), ref.kekKeyId(), Instant.now().plus(cacheTtl)));
     }
 
     @Override

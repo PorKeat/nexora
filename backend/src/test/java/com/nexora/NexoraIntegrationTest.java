@@ -1011,11 +1011,11 @@ class NexoraIntegrationTest {
                 where id in (?, ?)
                 """, first.userId(), second.userId());
 
-        var firstCandidates = userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(first.orgId(), "mk-test-1");
+        var firstCandidates = userRepository.findUsersWithMfaSecretsInOrganization(first.orgId());
         assertTrue(firstCandidates.stream().anyMatch((User u) -> u.getId().equals(first.userId())));
         assertFalse(firstCandidates.stream().anyMatch((User u) -> u.getId().equals(second.userId())));
 
-        var secondCandidates = userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(second.orgId(), "mk-test-1");
+        var secondCandidates = userRepository.findUsersWithMfaSecretsInOrganization(second.orgId());
         assertTrue(secondCandidates.stream().anyMatch((User u) -> u.getId().equals(second.userId())));
         assertFalse(secondCandidates.stream().anyMatch((User u) -> u.getId().equals(first.userId())));
     }

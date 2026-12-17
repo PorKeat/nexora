@@ -551,6 +551,7 @@ export interface DekView {
 
 export interface SecurityOverview {
   organizationId: string;
+  keyProvider: string;
   activeMasterKeyId: string;
   availableMasterKeyIds: string[];
   activeDek?: DekView;

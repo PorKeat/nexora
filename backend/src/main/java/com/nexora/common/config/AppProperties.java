@@ -59,13 +59,29 @@ public class AppProperties {
     @Getter
     @Setter
     public static class Crypto {
+        private String provider = "local";
         private String masterKey = "";
         private String masterKeyId = "mk-1";
         private String masterKeyFile = "";
         private String masterKeys = "";
         private String activeMasterKeyId = "";
         private String masterKeysFile = "";
+        private String stateSigningKey = "";
+        private Vault vault = new Vault();
         private long dekCacheTtlMinutes = 10;
+
+        @Getter
+        @Setter
+        public static class Vault {
+            private String address = "";
+            private String token = "";
+            private String tokenFile = "";
+            private String namespace = "";
+            private String transitMount = "transit";
+            private String keyName = "nexora-kek";
+            private String caCertFile = "";
+            private int timeoutSeconds = 10;
+        }
     }
 
     @Getter

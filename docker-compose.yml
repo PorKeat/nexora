@@ -32,11 +32,24 @@ services:
       NEXORA_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-nexora}
       NEXORA_DB_USER: ${POSTGRES_USER:-nexora}
       NEXORA_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      NEXORA_MASTER_KEY: ${NEXORA_MASTER_KEY:?Set NEXORA_MASTER_KEY in .env}
+      NEXORA_KEY_PROVIDER: ${NEXORA_KEY_PROVIDER:-local}
+      # Local KEK (required for local provider; optional legacy KEK during Vault migration).
+      NEXORA_MASTER_KEY: ${NEXORA_MASTER_KEY:-}
       NEXORA_MASTER_KEY_ID: ${NEXORA_MASTER_KEY_ID:-mk-1}
       # Optional versioned keyring for KEK rotation (takes precedence over NEXORA_MASTER_KEY when set).
       NEXORA_MASTER_KEYS: ${NEXORA_MASTER_KEYS:-}
       NEXORA_ACTIVE_MASTER_KEY_ID: ${NEXORA_ACTIVE_MASTER_KEY_ID:-mk-1}
+      # Dedicated HMAC key for OAuth state cookies (required with Vault Transit).
+      NEXORA_STATE_SIGNING_KEY: ${NEXORA_STATE_SIGNING_KEY:-}
+      # HashiCorp Vault / OpenBao Transit key provider.
+      NEXORA_VAULT_ADDR: ${NEXORA_VAULT_ADDR:-}
+      NEXORA_VAULT_TOKEN: ${NEXORA_VAULT_TOKEN:-}
+      NEXORA_VAULT_TOKEN_FILE: ${NEXORA_VAULT_TOKEN_FILE:-}
+      NEXORA_VAULT_NAMESPACE: ${NEXORA_VAULT_NAMESPACE:-}
+      NEXORA_VAULT_TRANSIT_MOUNT: ${NEXORA_VAULT_TRANSIT_MOUNT:-transit}
+      NEXORA_VAULT_KEY_NAME: ${NEXORA_VAULT_KEY_NAME:-nexora-kek}
+      NEXORA_VAULT_CA_CERT_FILE: ${NEXORA_VAULT_CA_CERT_FILE:-}
+      NEXORA_VAULT_TIMEOUT_SECONDS: ${NEXORA_VAULT_TIMEOUT_SECONDS:-10}
       NEXORA_APP_URL: ${NEXORA_APP_URL:-http://localhost:3000}
       NEXORA_CORS_ORIGINS: ${NEXORA_APP_URL:-http://localhost:3000}
       NEXORA_AUTH_LOCAL_ENABLED: ${NEXORA_AUTH_LOCAL_ENABLED:-true}

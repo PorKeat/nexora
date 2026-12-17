@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -29,6 +30,8 @@ public class MasterKeyRing {
 
     public MasterKeyRing(AppProperties properties) {
         AppProperties.Crypto cfg = properties.getCrypto();
+        boolean remoteProvider = cfg.getProvider() != null && !cfg.getProvider().isBlank()
+                && !"local".equals(cfg.getProvider().trim().toLowerCase(Locale.ROOT));
         Map<String, byte[]> loaded = new LinkedHashMap<>();
         String rawKeys = firstNonBlank(readFileIfPresent(cfg.getMasterKeysFile()), cfg.getMasterKeys());
         String active = cfg.getActiveMasterKeyId();
@@ -65,6 +68,13 @@ public class MasterKeyRing {
             String singleId = cfg.getMasterKeyId() == null || cfg.getMasterKeyId().isBlank() ? "mk-1" : cfg.getMasterKeyId().trim();
             String singleKey = firstNonBlank(readFileIfPresent(cfg.getMasterKeyFile()), cfg.getMasterKey());
             if (singleKey == null) {
+                if (remoteProvider) {
+                    // Remote key providers (Vault Transit, KMS) do not require local KEK material.
+                    // Local keys remain optional for migrating pre-existing wrapped DEKs or MFA rows.
+                    this.keys = Collections.emptyMap();
+                    this.activeKeyId = null;
+                    return;
+                }
                 throw new IllegalStateException("No master key configured. Set NEXORA_MASTER_KEY (base64, 32 bytes) or NEXORA_MASTER_KEYS / *_FILE before starting Nexora.");
             }
             loaded.put(singleId, decodeKey(singleKey));
@@ -86,11 +96,15 @@ public class MasterKeyRing {
     }
 
     public SecretKeySpec requireKey(String keyId) {
-        byte[] raw = keys.get(keyId);
+        byte[] raw = keyId == null ? null : keys.get(keyId);
         if (raw == null) {
             throw new CryptoException("Master key required for this operation is not available");
         }
         return new SecretKeySpec(raw, "AES");
+    }
+
+    public boolean hasKey(String keyId) {
+        return keyId != null && keys.containsKey(keyId);
     }
 
     private static String firstNonBlank(String a, String b) {

@@ -58,7 +58,7 @@ Rate limits are per backend replica (in-memory). With N replicas the effective c
 
 ### 3.1 PostgreSQL
 
-PostgreSQL holds everything except the KEK. Take encrypted, access-controlled backups with point-in-time recovery where possible.
+PostgreSQL holds everything except KEK material (local keyring or the Vault Transit engine). Take encrypted, access-controlled backups with point-in-time recovery where possible.
 
 ```bash
 # Logical custom-format dump (run from a trusted host with pg_dump 17)
@@ -73,15 +73,25 @@ age -r age1... -o nexora-$(date -u +%Y%m%dT%H%M%SZ).dump.age nexora-*.dump
 - Schedule: every 6 hours minimum plus before upgrades/key operations; retention based on policy (e.g., 35 days daily, 12 months monthly).
 - Enable WAL archiving / managed PITR for low RPO. Test restores at least quarterly.
 - Dumps contain wrapped DEKs, ciphertext, hashes, non-secret config, audit logs — never plaintext secret values and never the KEK.
-- Store backups in a separate trust domain/account from KEK backups. Restrict restore permissions.
+- Store backups in a separate trust domain/account from KEK/Vault backups. Restrict restore permissions.
 - Never enable `log_statement = all` for the Nexora database in production (SQL parameters could include ciphertext requests during secret writes; keep DB statement logging off).
 
-### 3.2 Master key (KEK)
+### 3.2 Master key (KEK) and Vault Transit
 
-- Store in a secrets manager or HSM-backed secret store with versioning, MFA-delete protection, access logging, and least-privilege access limited to the Nexora service identity and a break-glass operator group.
+**Local provider (`NEXORA_KEY_PROVIDER=local`, default)**
+
+- Store the keyring in a secrets manager or HSM-backed secret store with versioning, MFA-delete protection, access logging, and least-privilege access limited to the Nexora service identity and a break-glass operator group.
 - Keep at least two offline/escrowed encrypted copies in separate physical/administrative locations.
 - Back up **every key id present in the keyring**, including retired ids still referenced by `data_encryption_keys.kek_key_id`, `users.mfa_kek_id`, and `users.mfa_pending_kek_id`.
 - The KEK backup must never share credentials/location with PostgreSQL backups.
+
+**Vault / OpenBao provider (`NEXORA_KEY_PROVIDER=vault`)**
+
+- Nexora stores no raw KEK. Back up **Vault/OpenBao itself** separately from PostgreSQL: snapshots/integrated storage backups **plus** unseal key shares or recovery keys (or the auto-unseal KMS/HSM key material). A Vault backup without unseal/recovery capability cannot be restored.
+- Back up every Transit key name still referenced by `data_encryption_keys.kek_key_id`, `users.mfa_kek_id`, `users.mfa_pending_kek_id` (stored as `vault:<key-name>`), including older key versions while `min_decryption_version` permits them. Do not raise `min_decryption_version` until every organization has been re-wrapped onto the latest version.
+- Do not include Vault tokens, Vault root tokens, or `NEXORA_STATE_SIGNING_KEY` in database backups. Use scoped, renewable/expiring tokens delivered through `NEXORA_VAULT_TOKEN_FILE` where possible, and enable Vault audit devices.
+- Restore-test Vault separately: restore a snapshot into an isolated Vault/OpenBao, verify the Transit key names/versions decrypt known test ciphertext, then destroy the test copy.
+- Keep Vault backups in the same separate trust domain as the KEK; they must never share credentials/location with PostgreSQL backups.
 
 Verify which key ids a restore will require:
 
@@ -94,7 +104,7 @@ ORDER BY 1;
 
 ### 3.3 What not to back up together
 
-Do **not** store `.env`, shell history, Compose files containing real KEKs, or CLI config/token files in the same backup set as PostgreSQL dumps. CLI config files and pulled `.env` files are developer/CI data and should be protected by device/CI security controls.
+Do **not** store `.env`, shell history, Compose files containing real KEKs, Vault tokens/recovery shares, `NEXORA_STATE_SIGNING_KEY`, or CLI config/token files in the same backup set as PostgreSQL dumps. CLI config files and pulled `.env` files are developer/CI data and should be protected by device/CI security controls.
 
 ---
 
@@ -109,8 +119,11 @@ Do **not** store `.env`, shell history, Compose files containing real KEKs, or C
    ```
    For PITR, restore the base backup and replay WAL to the target time.
 3. Confirm the restore includes the schema history (`flyway_schema_history`) and data.
-4. Start Nexora with the keyring that contains every key id listed in the verification query above (`NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEYS_FILE`, active id). Keep old ids; do not set the active id to an id missing from the keyring.
-5. Startup runs Flyway validation and Hibernate schema validation. Check readiness.
+4. Start Nexora with the matching KEK source:
+   - **Local:** start with the keyring containing every local key id listed in the verification query (`NEXORA_MASTER_KEYS` / `NEXORA_MASTER_KEYS_FILE`, active id). Keep old ids; do not set the active id to an id missing from the keyring.
+   - **Vault Transit only:** restore Vault/OpenBao (or point to the recovered/HA Vault) with every `vault:<key-name>` returned by the query and the required key versions readable, then start with `NEXORA_KEY_PROVIDER=vault`, the matching token/token file, TLS CA settings, and `NEXORA_STATE_SIGNING_KEY`.
+   - **Mixed ids (mid-migration):** start with `NEXORA_KEY_PROVIDER=vault` **and** keep the legacy local keyring configured. The composite provider unwraps local-wrapped rows while new wraps use Vault. Never switch to `NEXORA_KEY_PROVIDER=local` while any row references a `vault:*` key id; run `rewrap-deks` first.
+5. Startup runs Flyway validation and Hibernate schema validation; it also fails fast if the active key source is malformed/unavailable. Check readiness and the startup log (`provider=... activeMasterKeyId=...`, ids only).
 6. Smoke test:
    - Sign in (existing password works; sessions continue if not expired).
    - Reveal one known secret via an authorized admin account (`POST .../reveal`) and verify the value inside the UI.
@@ -121,7 +134,7 @@ Do **not** store `.env`, shell history, Compose files containing real KEKs, or C
 
 ### 4.2 Restore drill
 
-Quarterly: restore into an isolated environment, start a backend with the test copy of the keyring, verify a reveal, verify login/audit, measure restore time, then destroy the restored data and test credentials.
+Quarterly: restore into an isolated environment, start a backend with the test copy of the key source (local keyring copy, or an isolated Vault/OpenBao restore with the required Transit keys and versions) and active provider, verify a reveal, verify login/audit, measure restore time, then destroy the restored data and test credentials. Rehearse local → Vault migration and Vault Transit key-version rotation on a staging copy before relying on them in production.
 
 ### 4.3 Recovery targets (recommended)
 
@@ -149,7 +162,7 @@ curl -X POST "$NEXORA_URL/api/v1/organizations/$ORG_ID/security/rotate-dek" \
 
 What happens (one transaction, organization row locked):
 
-1. A new random 256-bit DEK is generated and wrapped with the active KEK using AES-256-GCM. It is inserted as `ACTIVE`; the old DEK becomes `RETIRED` (kept for decrypting any un-migrated ciphertext).
+1. A new random 256-bit DEK is generated and wrapped with the active KEK provider (AES-256-GCM for local; Vault Transit encrypt/decrypt for `vault`). It is inserted as `ACTIVE`; the old DEK becomes `RETIRED` (kept for decrypting any un-migrated ciphertext).
 2. Every live secret (`environment_variables`), every secret snapshot (`environment_version_variables`), and every webhook signing secret (`webhooks`) in the organization is decrypted in memory, re-encrypted with a fresh nonce under the new DEK, and updated.
 3. The action is audited (`DEK_ROTATED`) with counts only.
 4. On any failure the transaction rolls back: old DEK stays active and no ciphertext changes. The DEK cache for the org is cleared after completion.
@@ -186,9 +199,11 @@ All three stale counts must be 0 after rotation. Retired DEK rows are retained w
 
 **Important:** DEK rotation re-encrypts values but **does not erase historical secret values**. Old snapshots still hold previous secret values (newly re-encrypted under the active DEK) so authorized rollback can restore them. If a credential was exposed and compromise containment requires it to be unrecoverable, rotate the credential with the upstream provider, do not roll back to versions containing it, and for maximum assurance delete/recreate the environment/project containing its history. Webhook signing secrets are rotated only by DEK rotation (ciphertext changes, same signing secret) — delete and recreate a webhook to get a new signing secret.
 
-### 5.2 KEK (master key) rotation — operator runbook
+### 5.2 KEK (master key) rotation — operator runbooks
 
-Goal: move every wrapped DEK to a new KEK without touching data ciphertext.
+Goal: move every wrapped DEK and user MFA secret to the active KEK (and latest Vault Transit key version) without touching data ciphertext. Choose the runbook for the configured provider.
+
+#### 5.2.1 Local provider (`NEXORA_KEY_PROVIDER=local`)
 
 **Preparation**
 
@@ -206,7 +221,7 @@ NEXORA_MASTER_KEYS="mk-1:<old-base64>,mk-2:<new-base64>"
 NEXORA_ACTIVE_MASTER_KEY_ID="mk-2"
 ```
 
-File-mounted example (recommended): update the secret file to the same comma-separated list, set `NEXORA_ACTIVE_MASTER_KEY_ID=mk-2`, and remove `NEXORA_MASTER_KEYS` so the file is used. Rolling-restart backend replicas one at a time. Startup fails fast if the active id is missing or any key is malformed. Confirm logs show `activeMasterKeyId=mk-2 availableKeyIds=[mk-1, mk-2]` (ids only, never key bytes).
+File-mounted example (recommended): update the secret file to the same comma-separated list, set `NEXORA_ACTIVE_MASTER_KEY_ID=mk-2`, and remove `NEXORA_MASTER_KEYS` so the file is used. Rolling-restart backend replicas one at a time. Startup fails fast if the active id is missing or any key is malformed. Confirm logs show `provider=local activeMasterKeyId=mk-2 availableKeyIds=[mk-1, mk-2]` (ids only, never key bytes).
 
 **Step 2 — re-wrap each organization's DEKs**
 
@@ -217,8 +232,8 @@ curl -X POST "$NEXORA_URL/api/v1/organizations/$ORG_ID/security/rewrap-deks" \
   -H "Cookie: nexora_session=...; nexora_csrf=..." -H "X-CSRF-Token: ..."
 ```
 
-- Each DEK wrapped by an older KEK is unwrapped in memory and re-wrapped under `mk-2` with a fresh wrap nonce; DEKs already on `mk-2` are skipped.
-- MFA secrets encrypted directly under an older KEK are also re-encrypted under the active KEK (counted in `mfaSecretsRewrapped`).
+- Each DEK wrapped by an older key id is unwrapped in memory and re-wrapped under `mk-2` with a fresh wrap nonce; DEKs already on `mk-2` are skipped.
+- MFA secrets (`users.mfa_secret_*` and pending setup fields) are wrapped directly by the KEK provider, not an organization DEK. Any still wrapped by an older key id are re-encrypted under the active provider in the same transaction (counted in `mfaSecretsRewrapped`).
 - Data ciphertext is untouched. Response: `{activeMasterKeyId, deksChecked, deksRewrapped, deksAlreadyUnderActiveKey, mfaSecretsRewrapped}`. Audited `KEK_REWRAPPED`.
 - Repeat for every organization. (New DEKs created after Step 1 already use `mk-2`.)
 
@@ -231,17 +246,70 @@ SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL AND mfa_kek_i
 SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL AND mfa_pending_kek_id <> 'mk-2';
 ```
 
-Every row must show the new key id, and the two MFA queries must return zero rows before removing `mk-1` from the keyring. Spot-check a secret reveal and a snapshot rollback in a non-critical environment.
+Every row must show `mk-2`, and the two MFA queries must return zero rows before removing `mk-1` from the keyring. Spot-check a secret reveal and a snapshot rollback in a non-critical environment.
 
 **Step 4 — retire the old key**
 
 1. Update the keyring to only `mk-2` (keep `NEXORA_ACTIVE_MASTER_KEY_ID=mk-2`) and rolling-restart.
 2. Confirm readiness, reveal, and rollback still work.
-3. Archive the old key in escrow per retention policy; if any backup still references wrapped DEKs under `mk-1`, keep `mk-1` available with that backup's recovery docs (restores of old DB backups require the old keyrerun re-wrap after restore).
+3. Archive the old key in escrow per retention policy; if any backup still references wrapped DEKs under `mk-1`, keep `mk-1` available with that backup's recovery docs (restoring an old DB backup requires the old key, then rerun re-wrap after restore).
 
-**MFA secrets during KEK rotation:** TOTP secrets (`users.mfa_secret_*` and pending setup fields) are encrypted directly with the KEK, not an organization DEK. `POST …/security/rewrap-deks` also re-encrypts any user MFA secret still wrapped by an older keyring id under the active KEK in the same transaction and reports `mfaSecretsRewrapped`. Before removing an old key id from the keyring, verify `SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL UNION SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL;` only returns the active id. If you change the keyring without calling rewrap, keep old key ids until all organizations have been re-wrapped.
+**If the KEK is compromised (local):** immediately add a new KEK, restart, re-wrap DEKs/MFA, then rotate every organization's DEK (Section 5.1), rotate all upstream credentials stored in Nexora, revoke all sessions and API tokens (for every user or by forcing password resets/database updates), and audit access logs.
 
-**If the KEK is compromised:** immediately add a new KEK, restart, re-wrap DEKs, then rotate every organization's DEK (Section 5.1), rotate all upstream credentials stored in Nexora, revoke all sessions and API tokens (for every user or by forcing password resets/database updates), and audit access logs.
+#### 5.2.2 Vault / OpenBao Transit KEK (`NEXORA_KEY_PROVIDER=vault`)
+
+Prerequisites: Vault/OpenBao reachable over TLS, Transit enabled, a least-privilege token policy (see [security.md §2](security.md#vault-transit-operations-and-policy)), and `NEXORA_STATE_SIGNING_KEY` configured.
+
+##### A. Migrate from the local provider to Vault Transit
+
+1. **Provision the Transit key and token policy** (use a non-root token; prefer Vault Agent/Kubernetes auth writing `NEXORA_VAULT_TOKEN_FILE`):
+   ```bash
+   vault secrets enable transit   # skip if already enabled
+   vault write -f transit/keys/nexora-kek
+   vault read transit/keys/nexora-kek   # confirm latest_version and aes256-gcm96
+   ```
+2. **Generate a separate OAuth state signing key**: `openssl rand -base64 32` → `NEXORA_STATE_SIGNING_KEY`. Do not reuse a master key for this purpose.
+3. **Keep the legacy local keyring configured** (`NEXORA_MASTER_KEY` / `NEXORA_MASTER_KEYS` / `*_FILE`) so existing local-wrapped DEKs and MFA secrets stay readable. Set:
+   ```bash
+   NEXORA_KEY_PROVIDER=vault
+   NEXORA_VAULT_ADDR=https://vault.internal:8200
+   NEXORA_VAULT_TOKEN_FILE=/run/secrets/vault-token   # or NEXORA_VAULT_TOKEN
+   NEXORA_VAULT_KEY_NAME=nexora-kek
+   # NEXORA_VAULT_TRANSIT_MOUNT=transit
+   # NEXORA_VAULT_NAMESPACE=...
+   # NEXORA_VAULT_CA_CERT_FILE=/etc/nexora/vault-ca.pem
+   NEXORA_STATE_SIGNING_KEY=<new-base64-key>
+   ```
+   Rolling-restart backend replicas. Startup fails fast if Vault is unreachable, the token is denied, or the Transit key is missing. Logs show `provider=vault activeMasterKeyId=vault:nexora-kek availableKeyIds=[vault:nexora-kek, mk-1]` (ids only).
+4. **Confirm read/write operation**: `GET /api/v1/organizations/{orgId}/security` returns `keyProvider: "vault"` and `activeMasterKeyId: "vault:nexora-kek"`. Existing secrets still reveal (legacy local DEK ids are routed to the local keyring); a new secret creates a `vault:nexora-kek` DEK.
+5. **Re-wrap every organization** via **Security → Re-wrap DEKs** or `POST .../security/rewrap-deks`. Each call unwraps legacy local DEKs/MFA secrets with the composite provider and re-wraps them through Vault Transit executed by the active provider. Repeat for every organization. Data ciphertext is unchanged.
+6. **Verify no legacy ids remain** before removing local key material:
+   ```sql
+   SELECT DISTINCT kek_key_id FROM data_encryption_keys
+   UNION SELECT DISTINCT mfa_kek_id FROM users WHERE mfa_kek_id IS NOT NULL
+   UNION SELECT DISTINCT mfa_pending_kek_id FROM users WHERE mfa_pending_kek_id IS NOT NULL;
+   ```
+   The query must return only `vault:nexora-kek`. Spot-check reveal and snapshot rollback. Then remove `NEXORA_MASTER_KEY(S)` / local key files from the backend deployment and rolling-restart. Keep the old local key escrowed only for restoring old database backups (a restore containing local-wrapped rows also requires rerunning this migration).
+7. **Rollback note:** before step 6 the legacy local key is still present, so reverting `NEXORA_KEY_PROVIDER=local` works only while zero `vault:*` rows exist (i.e. before any re-wrap). After partial re-wrap, keep `provider=vault` + legacy local key until all orgs are re-wrapped.
+
+##### B. Rotate the Transit key version (same key name)
+
+1. Rotate in Vault:
+   ```bash
+   vault write -f transit/keys/nexora-kek/rotate
+   vault read transit/keys/nexora-kek   # latest_version increases
+   ```
+   New wraps immediately use the new version; old ciphertext remains decryptable while `min_decryption_version` allows the older versions.
+2. Re-wrap every organization: **Security → Re-wrap DEKs** or `POST .../security/rewrap-deks`. The endpoint refreshes Vault key metadata once at the start of the request, so rows whose ciphertext is below the latest version are detected even though their key id is still `vault:nexora-kek`; it unwraps and re-wraps those DEKs and member MFA secrets via Transit (data ciphertext untouched). Rows already on the latest version are counted in `deksAlreadyUnderActiveKey`.
+3. Verify a second re-wrap pass reports `deksRewrapped: 0` and `mfaSecretsRewrapped: 0` (all current), inspect Vault audit logs, and only then consider raising `min_decryption_version` in Vault. Spot-check reveal and rollback.
+
+##### C. Rotate to a new Transit key name
+
+1. Create the new key (e.g. `nexora-kek-2`) in Vault and update the token policy to allow `read` on `transit/keys/nexora-kek-2` plus `update` on `transit/encrypt/nexora-kek-2` and `transit/decrypt/nexora-kek-2`; **keep the old key and its decrypt permission** until re-wrap completes.
+2. Set `NEXORA_VAULT_KEY_NAME=nexora-kek-2` and rolling-restart. `activeKeyId` becomes `vault:nexora-kek-2`; existing `vault:nexora-kek` rows unwrap through the same Vault provider (key id suffix selects the old Transit key name on the same mount).
+3. Run `rewrap-deks` for every organization. Verify the SQL query in A.6 now returns only `vault:nexora-kek-2`, then remove old key permissions/retire the old key per Vault retention policy. Changing the Transit mount or Vault cluster is not an in-place migration; use Vault's backup/restore or export/migrate procedures for a new cluster.
+
+**Vault compromise response:** rotate the Transit key (or move to a new key name), run `rewrap-deks` for every organization, then rotate every organization's DEK (Section 5.1) so all data ciphertext is re-encrypted. Revoke/rotate the Vault token and issue a new one, inspect Vault audit devices, rotate all upstream credentials stored in Nexora, revoke all sessions/API tokens, and replace `NEXORA_STATE_SIGNING_KEY` (this invalidates in-flight OAuth state cookies only). If unseal/recovery shares or the Vault storage snapshot were exposed, treat all key versions and wrapped keys as compromised until rotation is complete.
 
 ---
 

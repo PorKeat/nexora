@@ -80,12 +80,23 @@ nexora:
         user-info-uri: https://api.github.com/user
         emails-uri: https://api.github.com/user/emails
   crypto:
+    provider: ${NEXORA_KEY_PROVIDER:local}
     master-key: ${NEXORA_MASTER_KEY:}
     master-key-id: ${NEXORA_MASTER_KEY_ID:mk-1}
     master-key-file: ${NEXORA_MASTER_KEY_FILE:}
     master-keys: ${NEXORA_MASTER_KEYS:}
     active-master-key-id: ${NEXORA_ACTIVE_MASTER_KEY_ID:}
     master-keys-file: ${NEXORA_MASTER_KEYS_FILE:}
+    state-signing-key: ${NEXORA_STATE_SIGNING_KEY:}
+    vault:
+      address: ${NEXORA_VAULT_ADDR:}
+      token: ${NEXORA_VAULT_TOKEN:}
+      token-file: ${NEXORA_VAULT_TOKEN_FILE:}
+      namespace: ${NEXORA_VAULT_NAMESPACE:}
+      transit-mount: ${NEXORA_VAULT_TRANSIT_MOUNT:transit}
+      key-name: ${NEXORA_VAULT_KEY_NAME:nexora-kek}
+      ca-cert-file: ${NEXORA_VAULT_CA_CERT_FILE:}
+      timeout-seconds: ${NEXORA_VAULT_TIMEOUT_SECONDS:10}
     dek-cache-ttl-minutes: 10
   limits:
     max-variables-per-environment: 1000

@@ -12,7 +12,6 @@ import com.nexora.integrations.repository.WebhookRepository;
 import com.nexora.organization.entity.Organization;
 import com.nexora.organization.model.OrgRole;
 import com.nexora.organization.repository.OrganizationRepository;
-import com.nexora.secrets.config.MasterKeyRing;
 import com.nexora.secrets.dto.SecurityDtos.DekRotationResult;
 import com.nexora.secrets.dto.SecurityDtos.DekView;
 import com.nexora.secrets.dto.SecurityDtos.KekRewrapResult;
@@ -23,6 +22,7 @@ import com.nexora.secrets.model.EncryptedPayload;
 import com.nexora.secrets.repository.DataEncryptionKeyRepository;
 import com.nexora.secrets.service.EnvelopeCryptoService;
 import com.nexora.secrets.service.KeyManagementService;
+import com.nexora.secrets.service.KeyManagementService.WrappedDek;
 import com.nexora.secrets.service.SecurityAdminService;
 import com.nexora.variables.entity.EnvironmentVariable;
 import com.nexora.variables.repository.EnvironmentVariableRepository;
@@ -55,7 +55,6 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
     private final WebhookRepository webhookRepository;
     private final KeyManagementService keyManagementService;
     private final EnvelopeCryptoService crypto;
-    private final MasterKeyRing keyRing;
     private final UserRepository userRepository;
     private final AuditService auditService;
     private final Clock clock;
@@ -70,7 +69,6 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
                                     WebhookRepository webhookRepository,
                                     KeyManagementService keyManagementService,
                                     EnvelopeCryptoService crypto,
-                                    MasterKeyRing keyRing,
                                     UserRepository userRepository,
                                     AuditService auditService,
                                     Clock clock) {
@@ -82,7 +80,6 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         this.webhookRepository = webhookRepository;
         this.keyManagementService = keyManagementService;
         this.crypto = crypto;
-        this.keyRing = keyRing;
         this.userRepository = userRepository;
         this.auditService = auditService;
         this.clock = clock;
@@ -98,7 +95,8 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         long liveSecrets = variableRepository.countSecretsByOrganization(organizationId);
         long snapshotSecrets = snapshotRepository.countSecretSnapshotsByOrganization(organizationId);
         long webhooks = webhookRepository.countByOrganizationId(organizationId);
-        return new SecurityOverview(organizationId, keyRing.activeKeyId(), keyRing.keyIds(), active,
+        return new SecurityOverview(organizationId, keyManagementService.keyProviderName(),
+                keyManagementService.activeKekId(), keyManagementService.availableKekIds(), active,
                 keys.stream().map(DekView::from).toList(), liveSecrets, snapshotSecrets, webhooks, org.getSessionDurationHours());
     }
 
@@ -117,7 +115,7 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         byte[] rawNew = new byte[32];
         random.nextBytes(rawNew);
         byte[] rawOld = null;
-        String activeKekId = keyRing.activeKeyId();
+        String activeKekId = keyManagementService.activeKekId();
         try {
             DekRef oldDek = null;
             if (oldActive != null) {
@@ -133,11 +131,13 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
             newEntity.setKekKeyId(activeKekId);
             newEntity.setStatus(DataEncryptionKey.ACTIVE);
             newEntity.setCreatedAt(now);
-            byte[] wrapNonce = keyManagementService.newNonce();
-            newEntity.setWrapNonce(wrapNonce);
-            newEntity.setWrappedKey(keyManagementService.wrap(rawNew, activeKekId, wrapNonce, keyManagementService.wrapAad(organizationId)));
+            WrappedDek wrappedNew = keyManagementService.wrapDek(rawNew, organizationId);
+            newEntity.setKekKeyId(wrappedNew.kekKeyId());
+            newEntity.setWrapNonce(wrappedNew.nonce());
+            newEntity.setWrappedKey(wrappedNew.ciphertext());
             dekRepository.saveAndFlush(newEntity);
-            DekRef newDek = new DekRef(newEntity.getId(), organizationId, rawNew, activeKekId);
+            DekRef newDek = new DekRef(newEntity.getId(), organizationId, rawNew, wrappedNew.kekKeyId());
+            activeKekId = wrappedNew.kekKeyId();
 
             int liveCount = 0;
             int snapshotCount = 0;
@@ -231,23 +231,24 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         accessService.requireOrgRole(principal, organizationId, OrgRole.ADMIN);
         organizationRepository.findByIdForUpdate(organizationId).orElseThrow(() -> ApiException.notFound("Organization"));
         Instant now = clock.instant();
-        String activeKekId = keyRing.activeKeyId();
+        // Refresh provider metadata once per re-wrap pass so Vault Transit key
+        // version rotations are picked up without a backend restart.
+        keyManagementService.refreshActiveKey();
+        String activeKekId = keyManagementService.activeKekId();
         List<DataEncryptionKey> keys = dekRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId);
         int rewrapped = 0;
         int already = 0;
         for (DataEncryptionKey key : keys) {
-            if (activeKekId.equals(key.getKekKeyId())) {
+            if (keyManagementService.isCurrentWrap(key.getWrappedKey(), key.getWrapNonce(), key.getKekKeyId())) {
                 already++;
                 continue;
             }
             DekRef unwrapped = keyManagementService.unwrap(key);
             try {
-                byte[] nonce = keyManagementService.newNonce();
-                byte[] wrapped = keyManagementService.wrap(unwrapped.key(), activeKekId, nonce,
-                        keyManagementService.wrapAad(organizationId));
-                key.setKekKeyId(activeKekId);
-                key.setWrapNonce(nonce);
-                key.setWrappedKey(wrapped);
+                WrappedDek wrapped = keyManagementService.wrapDek(unwrapped.key(), organizationId);
+                key.setKekKeyId(wrapped.kekKeyId());
+                key.setWrapNonce(wrapped.nonce());
+                key.setWrappedKey(wrapped.ciphertext());
                 dekRepository.save(key);
                 rewrapped++;
             } finally {
@@ -258,25 +259,34 @@ public class SecurityAdminServiceImpl implements SecurityAdminService {
         // MFA secrets are encrypted directly with the KEK (they are not organization-scoped),
         // so move members' remaining ones under the active KEK during keyring rotation.
         int mfaRewrapped = 0;
-        for (User user : userRepository.findUsersWithMfaWrappedByOtherKeksInOrganization(organizationId, activeKekId)) {
+        for (User user : userRepository.findUsersWithMfaSecretsInOrganization(organizationId)) {
             String aad = "nexora:mfa:" + user.getId();
-            if (user.getMfaKekId() != null && !activeKekId.equals(user.getMfaKekId())) {
+            boolean changed = false;
+            if (user.getMfaKekId() != null
+                    && user.getMfaSecretCiphertext() != null && user.getMfaSecretNonce() != null
+                    && !keyManagementService.isCurrentWrap(user.getMfaSecretCiphertext(), user.getMfaSecretNonce(), user.getMfaKekId())) {
                 String plain = crypto.decryptWithKek(aad, user.getMfaSecretCiphertext(), user.getMfaSecretNonce(), user.getMfaKekId());
                 EnvelopeCryptoService.DirectCiphertext encrypted = crypto.encryptWithKek(aad, plain);
                 user.setMfaSecretCiphertext(encrypted.ciphertext());
                 user.setMfaSecretNonce(encrypted.nonce());
                 user.setMfaKekId(encrypted.kekId());
                 mfaRewrapped++;
+                changed = true;
             }
-            if (user.getMfaPendingKekId() != null && !activeKekId.equals(user.getMfaPendingKekId())) {
+            if (user.getMfaPendingKekId() != null
+                    && user.getMfaPendingCiphertext() != null && user.getMfaPendingNonce() != null
+                    && !keyManagementService.isCurrentWrap(user.getMfaPendingCiphertext(), user.getMfaPendingNonce(), user.getMfaPendingKekId())) {
                 String plain = crypto.decryptWithKek(aad, user.getMfaPendingCiphertext(), user.getMfaPendingNonce(), user.getMfaPendingKekId());
                 EnvelopeCryptoService.DirectCiphertext encrypted = crypto.encryptWithKek(aad, plain);
                 user.setMfaPendingCiphertext(encrypted.ciphertext());
                 user.setMfaPendingNonce(encrypted.nonce());
                 user.setMfaPendingKekId(encrypted.kekId());
                 mfaRewrapped++;
+                changed = true;
             }
-            userRepository.save(user);
+            if (changed) {
+                userRepository.save(user);
+            }
         }
         userRepository.flush();
         Map<String, Object> meta = new LinkedHashMap<>();

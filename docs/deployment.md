@@ -21,7 +21,8 @@ Prerequisites: Docker Engine/Desktop with Compose v2, `openssl`, `curl`.
 git clone <your-fork> nexora && cd nexora
 cp .env.example .env
 
-# Generate a 256-bit master key and a database password; put them in .env
+# Generate a 256-bit master key (local KEK) and a database password; put them in .env
+# (With NEXORA_KEY_PROVIDER=vault, also generate NEXORA_STATE_SIGNING_KEY; see §4.2.)
 openssl rand -base64 32        # -> NEXORA_MASTER_KEY
 openssl rand -base64 24        # -> POSTGRES_PASSWORD
 chmod 600 .env
@@ -36,6 +37,7 @@ POSTGRES_PASSWORD=<random>
 POSTGRES_PORT=5436
 BACKEND_PORT=8080
 FRONTEND_PORT=3000
+NEXORA_KEY_PROVIDER=local
 NEXORA_MASTER_KEY=<base64 of exactly 32 random bytes>
 NEXORA_MASTER_KEY_ID=mk-1
 NEXORA_ACTIVE_MASTER_KEY_ID=mk-1
@@ -100,12 +102,21 @@ For local non-Docker dev set `NEXORA_APP_URL=http://localhost:<your-frontend-por
 | `NEXORA_DB_USER` / `NEXORA_DB_PASSWORD` | `nexora` / `nexora` | Least-privilege role that owns/migrates only the `nexora` database. |
 | `NEXORA_DB_POOL_SIZE` | `10` | HikariCP max pool size. Keep `replicas × pool ≤ PostgreSQL max_connections − headroom`. |
 | `NEXORA_DB_SSLMODE` | `prefer` (prod profile) | `verify-full` for remote/TLS-enforced Postgres; `disable` only on a trusted local socket/network. |
-| `NEXORA_MASTER_KEY` | none — **required** | Base64 of exactly 32 random bytes. Prefer `NEXORA_MASTER_KEYS_FILE` from a mounted secret. Never commit or bake into images. |
-| `NEXORA_MASTER_KEY_ID` | `mk-1` | Id of the single master key. |
-| `NEXORA_MASTER_KEYS` | — | Comma-separated `id:base64key` keyring for KEK rotation (`mk-1:…,mk-2:…`). |
-| `NEXORA_MASTER_KEYS_FILE` | — | File containing the same comma-separated keyring. Takes precedence over `NEXORA_MASTER_KEYS` when both are set. |
-| `NEXORA_MASTER_KEY_FILE` | — | File containing one base64 master key. |
-| `NEXORA_ACTIVE_MASTER_KEY_ID` | single key id | Required (or single-key default) id in the keyring used to wrap new/re-wrapped DEKs. |
+| `NEXORA_KEY_PROVIDER` | `local` | KEK provider: `local` (env/file keyring) or `vault` (HashiCorp Vault / OpenBao Transit). Unknown providers fail startup. |
+| `NEXORA_MASTER_KEY` | none — required when `local` | Base64 of exactly 32 random bytes. Required for `NEXORA_KEY_PROVIDER=local`; optional legacy key during `vault` migration so pre-existing local-wrapped DEKs/MFA secrets remain readable. Prefer `NEXORA_MASTER_KEYS_FILE` from a mounted secret. Never commit or bake into images. |
+| `NEXORA_MASTER_KEY_ID` | `mk-1` | Id of the single local master key. |
+| `NEXORA_MASTER_KEYS` | — | Comma-separated `id:base64key` local keyring for KEK rotation (`mk-1:…,mk-2:…`). |
+| `NEXORA_MASTER_KEYS_FILE` | — | File containing the same comma-separated local keyring. Takes precedence over `NEXORA_MASTER_KEYS` when both are set. |
+| `NEXORA_MASTER_KEY_FILE` | — | File containing one base64 local master key. |
+| `NEXORA_ACTIVE_MASTER_KEY_ID` | single key id | Local provider only: active id in the keyring used to wrap new/re-wrapped DEKs. |
+| `NEXORA_STATE_SIGNING_KEY` | — | HMAC-SHA256 key for OAuth state cookies (base64 of exactly 32 random bytes). **Required when `NEXORA_KEY_PROVIDER=vault`**; optional for local (local falls back to the active master key). Generate with `openssl rand -base64 32`. |
+| `NEXORA_VAULT_ADDR` | — | Required when `NEXORA_KEY_PROVIDER=vault`. Vault/OpenBao base URL; use HTTPS and certificate validation in production. |
+| `NEXORA_VAULT_TOKEN` / `NEXORA_VAULT_TOKEN_FILE` | — | Vault token or file containing it. Prefer `NEXORA_VAULT_TOKEN_FILE` (read per request) for short-lived Vault Agent / service-account tokens. Use a least-privilege policy, never root. |
+| `NEXORA_VAULT_TRANSIT_MOUNT` | `transit` | Transit secrets engine mount path. |
+| `NEXORA_VAULT_KEY_NAME` | `nexora-kek` | Transit key name; exposed as key id `vault:<name>`. Must exist before startup. |
+| `NEXORA_VAULT_NAMESPACE` | — | Optional Vault Enterprise namespace header (`X-Vault-Namespace`). |
+| `NEXORA_VAULT_CA_CERT_FILE` | — | Optional PEM CA bundle used to verify the Vault server certificate (one or more certificates). |
+| `NEXORA_VAULT_TIMEOUT_SECONDS` | `10` | Vault HTTP request timeout, 1–120 seconds. Redirects are never followed. |
 | `NEXORA_APP_URL` | `http://localhost:3000` | Public dashboard origin (used in invite/reset links, OAuth callback URLs and CORS). Must match browser origin. |
 | `NEXORA_CORS_ORIGINS` | `http://localhost:3000` | Comma-separated extra allowed origins. The default same-origin proxy architecture does not need CORS. |
 | `NEXORA_AUTH_LOCAL_ENABLED` | `true` | Keep `true` for local password fallback, or `false` for social-only login (hides local form; disables local register/login/reset/MFA APIs). |
@@ -143,7 +154,8 @@ flowchart LR
     ING -->|/| FE[Next.js dashboard :3000<br/>serves UI and proxies /api/v1]
     FE -->|HTTP, cluster network| BE[Spring Boot backend :8080<br/>ClusterIP only]
     BE -->|TLS, sslmode=verify-full| PG[(PostgreSQL 17 / managed)]
-    BE -.->|read-only mount or env| KEK[Master key secret<br/>separate from DB backups]
+    BE -.->|read-only mount/env, local provider| KEK[Local master key secret<br/>separate from DB backups]
+    BE -.->|TLS + scoped token, vault provider| VAULT[(Vault / OpenBao Transit<br/>optional, raw KEK stays here)]
     BE -.->|optional internal scrape| PROM[Prometheus]
 ```
 
@@ -160,9 +172,18 @@ Recommended ingress controls:
 
 ---
 
-## 4. Master-key provisioning
+## 4. Master-key (KEK) provisioning
 
-The KEK is the root of secret confidentiality. Requirements:
+The KEK is the root of secret confidentiality. Nexora supports two providers via `NEXORA_KEY_PROVIDER`:
+
+- **`local` (default)** — loads a 256-bit keyring from env or mounted secret files. Suitable for self-hosted single-server deployments where the operator protects the env/file secret separately from PostgreSQL backups.
+- **`vault`** — uses HashiCorp Vault or OpenBao Transit `encrypt`/`decrypt` to wrap organization DEKs and MFA secrets; **raw KEK bytes never leave Vault**. Recommended for enterprise/compliance deployments and the easier path to HSM-backed Transit keys (e.g. Vault Enterprise auto-unseal or `pkcs11` seal wrapping).
+
+AES-256-GCM data encryption, per-organization DEKs, AAD binding, and DEK rotation are identical under both providers; only KEK custody and wrap/unwrap change.
+
+### 4.1 Local provider (`NEXORA_KEY_PROVIDER=local`)
+
+Requirements:
 
 - 256-bit uniformly random value: `openssl rand -base64 32` (32 bytes encoded as base64).
 - Load from a secret manager / Kubernetes Secret / mounted file readable only by the service account. Reference implementations: `NEXORA_MASTER_KEYS_FILE=/run/secrets/nexora-master-keys`.
@@ -178,7 +199,44 @@ NEXORA_MASTER_KEYS="mk-1:$(openssl rand -base64 32),mk-2:$(openssl rand -base64 
 NEXORA_ACTIVE_MASTER_KEY_ID=mk-2
 ```
 
-See [operations.md](operations.md) for the full KEK rotation, DEK rotation, backup, restore, and incident-response runbooks.
+### 4.2 Vault Transit KEK (recommended for enterprise)
+
+Requirements:
+
+- A running HashiCorp Vault or OpenBao cluster with the Transit engine enabled and a key created before Nexora starts:
+  ```bash
+  vault secrets enable transit          # skip if already enabled
+  vault write -f transit/keys/nexora-kek type=aes256-gcm96
+  ```
+- A least-privilege token (not root) with `read` on `transit/keys/nexora-kek` and `update` on `transit/encrypt/nexora-kek` and `transit/decrypt/nexora-kek` (see [security.md §2](security.md#vault-transit-operations-and-policy)). Prefer short-lived tokens delivered via Vault Agent / Kubernetes auth to a file referenced by `NEXORA_VAULT_TOKEN_FILE` (read per request) instead of static `NEXORA_VAULT_TOKEN` in env.
+- TLS to Vault with certificate verification; pin a private CA with `NEXORA_VAULT_CA_CERT_FILE` when needed. Redirects are never followed and requests have a bounded timeout.
+- A dedicated `NEXORA_STATE_SIGNING_KEY` (32 random bytes base64) because the non-exportable Vault KEK cannot sign OAuth state cookies.
+- Back up Vault/OpenBao (snapshots + unseal/recovery shares or auto-unseal KMS/HSM keys) and restore-test it separately from PostgreSQL backups. Losing the Transit key or all its necessary versions makes wrapped DEKs and MFA secrets unrecoverable.
+
+Example backend environment:
+
+```dotenv
+NEXORA_KEY_PROVIDER=vault
+NEXORA_VAULT_ADDR=https://vault.internal:8200
+NEXORA_VAULT_TOKEN_FILE=/run/secrets/vault-token
+NEXORA_VAULT_KEY_NAME=nexora-kek
+# NEXORA_VAULT_TRANSIT_MOUNT=transit
+# NEXORA_VAULT_NAMESPACE=team-nexora
+# NEXORA_VAULT_CA_CERT_FILE=/etc/nexora/vault-ca.pem
+# NEXORA_VAULT_TIMEOUT_SECONDS=10
+NEXORA_STATE_SIGNING_KEY=<openssl rand -base64 32>
+# Optional only while migrating from local: keep pre-existing local-wrapped rows readable
+# NEXORA_MASTER_KEYS_FILE=/run/secrets/nexora-legacy-master-keys
+# NEXORA_ACTIVE_MASTER_KEY_ID=mk-1
+```
+
+Startup validates Vault connectivity, token permission, and the Transit key (`GET /v1/<mount>/keys/<key-name>`); failure stops the backend. Runtime logs and `GET /organizations/{orgId}/security` expose only provider name and key ids (`vault:nexora-kek`), never secrets, token, or key bytes.
+
+**Migrating existing local-key data:** keep the legacy local keyring configured while switching `NEXORA_KEY_PROVIDER=vault`; the composite provider unwraps old local-wrapped DEKs/MFA secrets and wraps new writes with Vault. Run **Security → Re-wrap DEKs** (`POST .../security/rewrap-deks`) for every organization, verify all `kek_key_id` / `mfa_kek_id` values are `vault:nexora-kek`, then remove local key material and rolling-restart. Full runbook: [operations.md §5.2.2](operations.md#522-vault--openbao-transit-kek-nexora_key_providervault).
+
+**Rotation:** rotate the Transit key version in Vault (`vault write -f transit/keys/nexora-kek/rotate`) and run `rewrap-deks` per organization; Nexora refreshes the latest key version at the start of each re-wrap and re-wraps older-version DEKs and MFA secrets. See [operations.md §5.2.2](operations.md#522-vault--openbao-transit-kek-nexora_key_providervault). Changing the Transit mount or Vault cluster is not an in-place migration.
+
+See [operations.md](operations.md) for the full local/Vault KEK rotation, DEK rotation, backup, restore, and incident-response runbooks.
 
 ---
 

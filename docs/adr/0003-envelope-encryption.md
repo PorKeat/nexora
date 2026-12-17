@@ -17,6 +17,16 @@ Secret values must never be stored in plaintext in PostgreSQL. The initial deplo
 - DEK rotation re-encrypts live secrets, snapshots, and webhook secrets transactionally. KEK rotation re-wraps DEKs under the new active KEK (and re-encrypts user-scoped MFA secrets wrapped by old key ids) and retires the old keyring entry after verification.
 - The `KeyManagementService` interface is the seam for a future external KMS/Vault adapter.
 
+## Addendum — 2026-12-17: pluggable KeyProvider and Vault Transit implementation
+
+- Implemented the `KeyProvider` seam (`src/main/java/com/nexora/secrets/provider/`): `LocalKeyProvider` keeps the existing env/file AES-256-GCM keyring behavior byte-for-byte compatible; `VaultTransitKeyProvider` calls HashiCorp Vault / OpenBao Transit `encrypt`/`decrypt` so raw KEK material never enters Nexora; `CompositeKeyProvider` routes wraps to the active provider and unwraps by key-id ownership (`vault:*` vs local ids) so legacy local-wrapped DEKs and MFA secrets stay readable during migration.
+- Provider selected by `NEXORA_KEY_PROVIDER=local` (default) or `vault`; unknown values fail startup. Startup validates the Vault address/key/token and reads key metadata (latest version). Vault requests use TLS with optional `NEXORA_VAULT_CA_CERT_FILE`, no redirects, bounded timeouts, and token from env or file read per request.
+- Because Transit `encrypt`/`decrypt` does not accept AEAD AAD, the wrapped plaintext envelope includes a 4-byte big-endian AAD length + AAD bytes; decrypt verifies the AAD in constant time. AES-256-GCM data encryption and per-org DEK design are unchanged.
+- `isCurrentWrap` + `refreshActiveKey` extend the seam so a re-wrap pass detects both key-id rotation and Vault Transit key-version rotation (ciphertext `vault:vN:` below the refreshed latest version), including MFA secrets whose `mfa_kek_id` equals the active `vault:<name>`. The MFA candidate query now loads all members with MFA secrets and lets the service decide per row.
+- OAuth state signing moved to `StateSigningKey`: uses `NEXORA_STATE_SIGNING_KEY` when set; local provider falls back to the active local KEK for compatibility; remote providers require the explicit key even if a legacy local keyring is present.
+- `POST /organizations/{id}/security/rewrap-deks` works unchanged for local rotation and becomes the migration and rotation tool for Vault Transit (local → Vault, Transit key version rotation, key-name migration on the same mount). The Security overview returns `keyProvider` alongside key ids and provider type.
+- Trade-offs: Vault Transit adds an external availability dependency for wrap/unwrap operations and requires TLS/token/backup discipline for Vault itself. `CompositeKeyProvider` does not support a legacy Vault provider under a local active provider (downgrade after partial migration); changing the Transit mount or Vault cluster is not an in-place migration. Unit/integration tests use an in-process mock Vault HTTP server; a live Vault/OpenBao staging drill remains an operator step.
+
 ## Consequences
 
 - A database-only compromise does not reveal secret values, but exposes non-secret configuration, metadata, wrapped DEKs, and hashes. This is documented honestly; Nexora is not zero-knowledge.

@@ -52,6 +52,21 @@ class MasterKeyRingTest {
         assertThrows(IllegalStateException.class, () -> new MasterKeyRing(badActive));
     }
 
+    @Test
+    void allowsEmptyLocalKeyringWhenRemoteProviderIsConfigured() {
+        AppProperties props = new AppProperties();
+        props.getCrypto().setProvider("vault");
+        MasterKeyRing ring = new MasterKeyRing(props);
+        org.junit.jupiter.api.Assertions.assertNull(ring.activeKeyId());
+        org.junit.jupiter.api.Assertions.assertTrue(ring.keyIds().isEmpty());
+        org.junit.jupiter.api.Assertions.assertFalse(ring.hasKey("mk-1"));
+        // Local keys remain optional for migration when present.
+        props.getCrypto().setMasterKey(key(5));
+        MasterKeyRing legacy = new MasterKeyRing(props);
+        assertEquals("mk-1", legacy.activeKeyId());
+        org.junit.jupiter.api.Assertions.assertTrue(legacy.hasKey("mk-1"));
+    }
+
     private static byte[] fill(byte[] source, byte value) {
         byte[] out = new byte[source.length];
         java.util.Arrays.fill(out, value);
